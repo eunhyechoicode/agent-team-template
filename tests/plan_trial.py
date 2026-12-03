@@ -9,8 +9,8 @@ import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-KIT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(KIT / "tests/kit"))
+KIT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(KIT / "tests"))
 import fake_github  # noqa: E402
 
 MUST_LEAD = {"T5", "T7", "T8", "T9", "T12"}

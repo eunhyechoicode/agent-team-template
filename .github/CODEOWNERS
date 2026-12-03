@@ -1,1 +1,19 @@
-* @eunhyechoicode
+# Code owners. The last matching line wins. Every file needs an owner; a catch-all line like `*` does not count.
+# Use personal accounts, not teams or machine accounts.
+
+# Top-level files
+/*                @eunhyechoicode
+
+# Example project
+/src/             @eunhyechoicode
+/tests/           @eunhyechoicode
+
+# Kit docs and examples
+/docs/            @eunhyechoicode
+/examples/        @eunhyechoicode
+
+# Rules and automation (risky paths, reviewed by the lead)
+/.github/         @eunhyechoicode
+/.claude/         @eunhyechoicode
+/.coord/          @eunhyechoicode
+/scripts/         @eunhyechoicode
