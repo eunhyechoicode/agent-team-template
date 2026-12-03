@@ -82,11 +82,15 @@ def verdicts(gh, cfg, pr):
     """검증 에이전트마다 마지막 커밋에 대한 판정, 고칠 것이 나온 커밋들, 커밋에 남길 기록입니다.
     판정은 verdict.py가 남긴 댓글 표식에서 읽고, [triage] bots에 적은 봇은 그 봇의 리뷰에서 읽습니다.
     봇의 리뷰는 한 커밋의 것을 모두 봅니다. 인라인 코멘트가 하나라도 있으면 고칠 것 있음이고, 마지막 커밋에서 그렇게 보면 그 커밋에 기록을 남깁니다.
-    인라인 코멘트는 쓰기 권한이 있으면 지울 수 있지만 커밋 상태는 지우거나 고칠 수 없습니다."""
+    인라인 코멘트는 쓰기 권한이 있으면 지울 수 있지만 커밋 상태는 지우거나 고칠 수 없습니다.
+    판정 댓글은 [team] members가 단 것만 읽습니다. 공개 저장소에서는 누구나 댓글을 달 수 있어 표식을 위조할 수 있기 때문입니다."""
     sha, number = pr["head"]["sha"], pr["number"]
     known = csv(setting(cfg, "verifiers", "claude, codex"))
+    members = set(csv(cfg.get("team", "members", fallback="")))
     found, fixed_at, keep = {}, set(), []
     for comment in gh.pages(f"issues/{number}/comments"):
+        if (comment.get("user") or {}).get("login") not in members:
+            continue
         for raw in VERDICT.findall(comment.get("body") or ""):
             try:
                 data = json.loads(raw)

@@ -1,1 +1,13 @@
 __pycache__/
+
+# Secrets and local settings. Never commit these.
+.env
+.env.*
+*.pem
+*.key
+
+# Run outputs that can hold logs, tokens, or customer data
+lab-out/
+night-data/
+plan.json
+gateway.jsonl

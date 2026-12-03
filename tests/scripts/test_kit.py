@@ -2179,6 +2179,7 @@ class TriageTest(unittest.TestCase):
 
     def test_verdict_script_posts_the_mark(self):
         pr = self.pull(["src/app/a.py"])
+        self.gh.me = "bo"  # verdict.py는 팀원이 자기 로그인으로 돌립니다. triage는 팀원의 판정 댓글만 읽습니다.
         done = self.script("verdict.py", str(pr["number"]), "--by", "claude", "--verdict", "fix", "--reason", "빈 목록에서 예외가 납니다. tests/cart.spec.ts로 재현")
         self.assertEqual(done.returncode, 0, done.stderr)
         body = self.gh.comments[pr["number"]][-1]

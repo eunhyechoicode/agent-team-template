@@ -16,6 +16,7 @@ class State:
         self.collaborators = set(collaborators)
         self.items = {}  # 이슈와 PR은 번호 공간을 함께 씁니다.
         self.comments = {}
+        self.comment_by = {}  # (번호, 순서)마다 댓글을 단 로그인입니다. 테스트가 직접 넣은 댓글은 팀원 lead가 단 것으로 봅니다.
         self.files = {}
         self.reviews = {}
         self.review_comments = {}
@@ -189,7 +190,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, item)
         if parts[2] == "comments":
             if method == "GET":
-                return self._send(200, [{"body": x} for x in s.comments.get(number, [])])
+                return self._send(200, [{"body": x, "user": {"login": s.comment_by.get((number, i), "lead")}} for i, x in enumerate(s.comments.get(number, []))])
+            s.comment_by[(number, len(s.comments.get(number, [])))] = s.me or "lead"
             s.comments.setdefault(number, []).append(body["body"])
             s.touch(item)
             return self._send(201, {"id": 1, "body": body["body"]})
