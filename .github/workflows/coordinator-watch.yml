@@ -1,10 +1,13 @@
-# 정지 감시, 아침 알림, 주간 지표입니다. 시간은 UTC이고, 아래 값은 평일 한국 시간 오전 9시부터 오후 7시까지입니다.
+# 정지 감시, 아침 알림, 주간 지표입니다. 시간은 UTC이고, 한국 시간(KST)은 UTC+9입니다.
+# 정지 감시: 평일 한국 시간 09:07부터 19:37까지 30분마다(UTC 월~금 00:07~10:37).
+# 아침 알림: 평일 한국 시간 08:40. UTC로는 전날 23:40이라 요일을 일~목(0-4)으로 적습니다. 한국 시간 토요일과 일요일에는 돌지 않습니다.
+# 주간 지표: 월요일 한국 시간 10:27(UTC 월 01:27).
 # GitHub는 매시 정각 무렵의 예약 실행을 늦추거나 빠뜨릴 수 있어 정각을 피합니다.
 name: coordinator-watch
 on:
   schedule:
     - cron: "7,37 0-10 * * 1-5"
-    - cron: "17 0 * * 1-5"
+    - cron: "40 23 * * 0-4"
     - cron: "27 1 * * 1"
   workflow_dispatch:
 jobs:
@@ -27,6 +30,6 @@ jobs:
           owner: ${{ github.repository_owner }}
       - run: python3 scripts/coord/watch.py $MODE
         env:
-          MODE: ${{ github.event.schedule == '27 1 * * 1' && '--report' || (github.event.schedule == '17 0 * * 1-5' && '--digest' || '') }}
+          MODE: ${{ github.event.schedule == '27 1 * * 1' && '--report' || (github.event.schedule == '40 23 * * 0-4' && '--digest' || '') }}
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           SLACK_WEBHOOK_URL: ${{ secrets.COORD_SLACK_WEBHOOK }}
