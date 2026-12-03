@@ -1,0 +1,25 @@
+# 시험 전용: 기계 계정(github-actions[bot])의 승인과 브랜치 갱신을 재현합니다.
+name: trial-bot
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        required: true
+      action:
+        required: true
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - run: |
+          case "$ACTION" in
+            approve) gh pr review "$PR" --repo "$GITHUB_REPOSITORY" --approve --body "봇 승인 시험" ;;
+            update) gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$PR/update-branch" ;;
+          esac
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          ACTION: ${{ inputs.action }}
