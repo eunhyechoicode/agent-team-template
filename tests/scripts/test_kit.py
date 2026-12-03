@@ -3007,5 +3007,33 @@ class BootstrapTest(unittest.TestCase):
         self.assertEqual(calls, [])
 
 
+class EnvGuardTest(unittest.TestCase):
+    """env_guard.py는 값을 채운 .env.secrets, .env.variables를 건드리는 셸 명령을 막고 .example 파일은 둡니다. 판단할 수 없으면 막습니다."""
+
+    def guard(self, stdin):
+        done = subprocess.run([sys.executable, str(KIT / "scripts/coord/env_guard.py")], input=stdin, capture_output=True, text=True, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)["hookSpecificOutput"] if done.stdout.strip() else None
+
+    def bash(self, command):
+        return self.guard(json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}))
+
+    def test_filled_files_are_denied(self):
+        for command in ("cat .env.secrets", "grep X ./.env.variables", "cp .env.secrets.example .env.secrets"):
+            out = self.bash(command)
+            self.assertIsNotNone(out, command)
+            self.assertEqual(out["hookEventName"], "PreToolUse")
+            self.assertEqual(out["permissionDecision"], "deny", command)
+            self.assertIn("사람이", out["permissionDecisionReason"])
+
+    def test_example_files_and_other_commands_are_allowed(self):
+        for command in ("cat .env.secrets.example", "ls"):
+            self.assertIsNone(self.bash(command), command)
+
+    def test_unreadable_input_is_denied(self):
+        for stdin in ("", "not json", json.dumps({"tool_name": "Bash"})):
+            self.assertEqual(self.guard(stdin)["permissionDecision"], "deny", stdin)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

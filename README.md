@@ -115,6 +115,8 @@ gh variable set -f <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' .env.variables | grep -v
 gh secret set COORD_APP_KEY < 앱-개인키.pem
 ```
 
+복사, 채우기, 등록은 사람이 자기 터미널에서 합니다. 에이전트에게 맡기지 않습니다. `.claude/settings.json`의 deny 규칙이 Claude Code가 Read와 Edit 도구로 채운 `.env.secrets`, `.env.variables`를 읽고 쓰는 것을 막습니다. `.example` 파일은 막지 않습니다. deny 규칙은 경로를 바꾸거나 `sh -c`로 감싼 명령을 못 잡으므로 보안 경계로 믿지 않습니다.
+
 **3. 등록이 끝나면 `.env.secrets`를 지웁니다.** 다음 단계에서는 다시 복사해 새로 필요한 줄만 채우고 같은 명령을 돌립니다. 빈 줄은 건너뛰므로 이미 넣은 값은 그대로입니다.
 
 ## 장비 세우기

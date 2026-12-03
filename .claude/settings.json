@@ -1,6 +1,6 @@
 {
   "permissions": {
-    "deny": ["Bash(gh pr review:*)", "Bash(gh pr merge:*)"]
+    "deny": ["Bash(gh pr review:*)", "Bash(gh pr merge:*)", "Read(./.env.secrets)", "Read(./.env.variables)", "Edit(./.env.secrets)", "Edit(./.env.variables)"]
   },
   "worktree": {"baseRef": "head"},
   "hooks": {
