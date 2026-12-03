@@ -1,0 +1,23 @@
+# .github/workflows/ci.yml로 복사하고 테스트 명령을 채웁니다.
+# pull_request는 PR과 main을 병합한 상태를 테스트합니다. 병합 큐를 쓰면 merge_group도 필요합니다.
+# COORD_SERVER_RUNNER 변수가 있으면 팀 서버에서, 없으면 GitHub-hosted 러너에서 실행됩니다.
+# 이 잡에는 시크릿을 넣지 않습니다. 팀 서버에서는 아래 container를 켜서 작업마다 새 환경에서 돌립니다.
+# 컨테이너 안에서도 서버의 Docker를 다룰 수 있으므로 보안 경계로 믿지 않습니다. 서버에 시크릿을 두지 않는 것이 경계입니다.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+jobs:
+  ci:
+    runs-on: ${{ fromJSON(vars.COORD_SERVER_RUNNER || '"ubuntu-latest"') }}
+    # container: ghcr.io/your-org/ci:latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: echo "여기에 타입 검사, 빌드, 테스트 명령을 넣습니다" && exit 1

@@ -1,0 +1,19 @@
+{
+  "strictKnownMarketplaces": [
+    { "source": "github", "repo": "anthropics/claude-plugins-official" },
+    { "source": "github", "repo": "your-org/*" },
+    { "source": "skills-dir" }
+  ],
+  "allowManagedMcpServersOnly": true,
+  "allowedMcpServers": [
+    { "serverUrl": "https://mcp.atlassian.com/*" },
+    { "serverUrl": "http://localhost:*/*" }
+  ],
+  "disableSideloadFlags": true,
+  "autoMode": {
+    "environment": [
+      "$defaults",
+      "Source control: github.com/your-org and all repos under it"
+    ]
+  }
+}

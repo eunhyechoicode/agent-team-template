@@ -1,0 +1,22 @@
+# .github/workflows/deploy-prod.yml로 복사합니다. 운영 배포는 사람이 이 명령으로 직접 실행합니다.
+#   gh workflow run deploy-prod --ref main
+# 스케줄이나 다른 이벤트로 돌리지 않습니다. 봇이 실행하면 멈춥니다.
+name: deploy-prod
+on:
+  workflow_dispatch:
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && !endsWith(github.actor, '[bot]')
+    # 배포 키는 main만 허용한 environment에 둡니다. 브랜치의 워크플로는 읽지 못합니다.
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: echo "여기에 운영 배포 명령을 넣습니다" && exit 1
+        env:
+          PROD_DEPLOY_KEY: ${{ secrets.PROD_DEPLOY_KEY }}

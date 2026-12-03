@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# night.sh로 이름을 바꾸고 실행 권한을 주면 nightly 점검이 팀 서버에서 돌립니다. 사용법: night.sh <결과 폴더>
+# 키가 필요 없는 무거운 테스트를 적습니다. main 코드만 돌리고, 결과는 전부 폴더에 남깁니다. 잘라 내지 않습니다.
+# 문제를 바로 티켓으로 남기고 싶으면 <결과 폴더>/이름.findings.json에 [{"title": "", "detail": "", "evidence": ""}]를 씁니다.
+set -u
+out="$1"
+
+# 1. 전체 테스트, 성능
+# npm run test:all > "$out/test-all.log" 2>&1
+
+# 2. MCP 연동: 실제 MCP 서버를 띄워 도구 목록과 호출 결과가 계약과 같은지 봅니다.
+# ./scripts/verify/mcp_contract.sh > "$out/mcp.log" 2>&1

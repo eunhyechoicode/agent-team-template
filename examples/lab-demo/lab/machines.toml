@@ -1,0 +1,61 @@
+# 테스트 장비와 일정입니다. 컨트롤러가 main의 이 파일만 읽습니다. PR이 고쳐도 적용되지 않습니다.
+
+# 테스트 장비입니다. docker는 PR 테스트용, ssh는 VM입니다. up 명령은 user@host[:port]를 출력합니다.
+[machines.docker]
+driver = "docker"
+image = "mcr.microsoft.com/playwright:v1.64.1-noble"
+gateway_host = "host.docker.internal"
+
+[machines.local]
+driver = "local"
+
+[machines.linux]
+driver = "ssh"
+up = "scripts/lab/qemu_vm.sh up {name}"
+down = "scripts/lab/qemu_vm.sh down {name}"
+key = "~/.ssh/lab_vm"
+
+# Mac 호스트의 Tart VM입니다. 배포판 설치처럼 Mac에서만 나는 문제를 볼 때 씁니다. 이미지를 만드는 법은 README에 있습니다.
+[machines.mac]
+driver = "ssh"
+up = "ssh mac-host bash -s up {name} < scripts/lab/tart_vm.sh"
+down = "ssh mac-host bash -s down {name} < scripts/lab/tart_vm.sh"
+ssh_args = "-J mac-host"
+key = "~/.ssh/lab_vm"
+
+# Windows 호스트의 Hyper-V VM입니다. 체크포인트로 되돌립니다. 호스트에는 scripts/lab에 있는 hyperv_vm.ps1을 둡니다.
+[machines.windows]
+driver = "ssh"
+up = "ssh win-host powershell -File hyperv_vm.ps1 up {name}"
+down = "ssh win-host powershell -File hyperv_vm.ps1 down {name}"
+python = "python"
+ssh_args = "-J win-host"
+key = "~/.ssh/lab_vm"
+
+# 기록 서버(OTel Collector)입니다. 적으면 실제 모델 테스트마다 추적 하나를 만들고, 장비 안 Claude Code의 기록을 그 아래에 붙입니다.
+# 컨트롤러에서 닿는 http 주소를 적습니다. 장비 안에서는 게이트웨이와 같은 길로 닿습니다.
+# [trace]
+# endpoint = "http://team-server:4318"
+# models = ["gateway", "subscription"]  # 기본값입니다. mock 모델(PR 테스트)은 보내지 않습니다
+
+# 언제 무엇을 돌릴지 정합니다.
+[suite.pr]
+model = "scripted"
+agents = ["codex", "claude"]
+machines = ["docker"]
+
+[suite.night]
+model = "gateway"
+agents = ["codex", "claude"]
+machines = ["linux"]
+
+[suite.release]
+model = "gateway"
+agents = ["codex", "claude", "opencode"]
+machines = ["linux"]
+
+# OS마다 다른 것만 봅니다. 그런 시나리오에 suites = ["release-os"]를 적습니다. 에이전트는 하나로 충분합니다.
+[suite.release-os]
+model = "gateway"
+agents = ["codex"]
+machines = ["mac", "windows"]

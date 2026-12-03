@@ -1,0 +1,92 @@
+# .github/workflows/release.yml로 복사해 명령을 채웁니다. 태그를 올리면 웹 서비스, 로컬 서버 배포판, Skill과 플러그인을 빌드하고 가상 사용자 테스트를 돌립니다.
+# 결과를 사람이 보고, 같은 태그로 gh workflow run release -f publish=true --ref v1.2.3을 실행하면 출시합니다.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 출시 여부
+        default: "false"
+jobs:
+  web:
+    runs-on: ${{ fromJSON(vars.COORD_SERVER_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: echo "여기에 웹 서비스 이미지 빌드 명령을 넣습니다" && exit 1
+  local-server:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: bash
+        run: echo "여기에 로컬 서버 배포판 빌드와 서명 명령을 넣습니다" && exit 1
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+  skills:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: echo "여기에 Skill과 플러그인 묶음, 에이전트별 검사 명령을 넣습니다" && exit 1
+  lab:
+    needs: [web, local-server, skills]
+    runs-on: ${{ fromJSON(vars.COORD_LAB_RUNNER || '"ubuntu-latest"') }}
+    environment:
+      name: team-key
+      deployment: false
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: gateway
+        run: scripts/lab/start_gateway.sh
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.COORD_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      - run: |
+          python3 scripts/lab/lab.py suite release --model "$MODEL" --src . --out lab-out
+          python3 scripts/lab/lab.py suite release-os --model "$MODEL" --src . --out lab-out/os
+        env:
+          MODEL: ${{ steps.gateway.outputs.model }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab
+          path: lab-out
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == 'true' && startsWith(github.ref, 'refs/tags/v') && !endsWith(github.actor, '[bot]')
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: echo "여기에 웹 배포, 배포판 올리기, 플러그인 저장소 갱신 명령을 넣습니다. 서버가 먼저, 플러그인이 나중입니다" && exit 1
+        env:
+          PROD_DEPLOY_KEY: ${{ secrets.PROD_DEPLOY_KEY }}

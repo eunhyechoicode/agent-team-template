@@ -1,0 +1,68 @@
+# 저장소를 나눴을 때 코드 저장소에 .github/workflows/lab.yml로 둡니다. 시나리오와 장비 설정은 본부 저장소의 것을 씁니다.
+# PR 본문에 '함께: 조직/저장소#번호'를 적으면 그 PR과 함께 테스트합니다. COORD_HOME 변수와 GitHub App(COORD_APP_ID, COORD_APP_KEY)이 필요합니다.
+name: lab
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, synchronize]
+concurrency:
+  group: lab-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  gather:
+    # 앱 키는 PR 코드가 도는 장비에 두지 않습니다. GitHub-hosted 러너에서 코드를 모아 넘깁니다.
+    if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.COORD_APP_ID }}
+          private-key: ${{ secrets.COORD_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.COORD_HOME }}
+          token: ${{ steps.app.outputs.token }}
+          path: home
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          persist-credentials: false
+      - run: |
+          printf '%s' "$BODY" > pr-body.txt
+          python3 home/scripts/lab/assemble.py home --self "$NAME=pr" --pr-body pr-body.txt
+          tar -C home -czf lab-src.tgz .
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+          NAME: ${{ github.event.repository.name }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-src
+          path: lab-src.tgz
+          retention-days: 1
+  lab:
+    needs: gather
+    runs-on: ${{ fromJSON(vars.COORD_SERVER_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lab-src
+      - run: |
+          mkdir home
+          tar -C home -xzf lab-src.tgz
+          python3 home/scripts/lab/lab.py suite pr --src home --out lab-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab
+          path: lab-out
+          if-no-files-found: ignore

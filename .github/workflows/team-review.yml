@@ -1,0 +1,136 @@
+# PR이 리뷰 준비가 되면 Claude가 회사 API 키로 리뷰합니다. 리뷰는 의견이고 승인하지 않습니다.
+# 계약(기능 목록, 시나리오, MCP 도구, Skill 문구, 계약 경로)을 바꾸는 PR이면 기존 계약과 모순인지도 봅니다.
+# pull_request_target이라 이 파일과 판단 스크립트, 프롬프트는 main의 것으로 실행됩니다. PR이 고쳐도 바뀌지 않고, 브랜치의 워크플로는 키를 읽지 못합니다.
+# PR 코드는 읽기만 합니다. 이 파일에 PR 코드를 실행하는 단계를 넣지 마세요.
+# 모델 잡에는 쓰기 토큰이 없고, 모델이 없는 잡이 결과를 PR 댓글로 답니다.
+# 필수 체크는 team-review입니다. 리뷰가 필요 없는 push에서도 바로 통과하고, 리뷰가 실패해도 PR을 막지 않습니다.
+name: team-review
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, synchronize, labeled]
+concurrency:
+  group: team-review-${{ github.event.pull_request.number }}
+jobs:
+  review:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.base.ref == github.event.repository.default_branch
+      && (github.event.action != 'labeled' || github.event.label.name == 'review-again')
+    # 회사 키를 쓰는 잡은 매번 새 VM인 GitHub-hosted 러너에서 실행됩니다. PR 코드가 도는 팀 서버에는 키를 두지 않습니다.
+    runs-on: ubuntu-latest
+    environment:
+      name: team-key
+      deployment: false
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    outputs:
+      needed: ${{ steps.decide.outputs.needed }}
+      promise: ${{ steps.promise.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: decide
+        run: python3 scripts/coord/review.py decide "$PR" >> "$GITHUB_OUTPUT"
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+          HAS_KEY: ${{ secrets.COORD_API_KEY != '' }}
+      # 프롬프트는 PR 코드를 받기 전에 main의 것을 따로 둡니다.
+      - id: promise
+        run: |
+          python3 scripts/coord/promises.py decide "$PR" >> "$GITHUB_OUTPUT"
+          cp .coord/promise_prompt.md "$RUNNER_TEMP/promise_prompt.md"
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+          HAS_KEY: ${{ secrets.COORD_API_KEY != '' }}
+      # 도구 설치는 PR 코드를 받기 전에 끝냅니다. PR의 .npmrc 같은 설정이 끼어들지 않습니다.
+      - if: steps.decide.outputs.needed == 'true' || steps.promise.outputs.needed == 'true'
+        run: |
+          scripts/coord/isolation.sh
+          npm install --prefix "$RUNNER_TEMP/claude" @anthropic-ai/claude-code@2.1.316
+      - if: steps.decide.outputs.needed == 'true' || steps.promise.outputs.needed == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # 코드를 읽기만 합니다. --setting-sources user는 PR의 훅과 MCP 설정을 실행하지 않게 합니다.
+      - if: steps.decide.outputs.needed == 'true'
+        run: >-
+          "$RUNNER_TEMP/claude/node_modules/.bin/claude" -p "/code-review $ARGS origin/$BASE...HEAD"
+          --model claude-opus-5-5 --setting-sources user --strict-mcp-config
+          --allowedTools "Bash(git *)" Read Grep Glob Agent
+          --max-budget-usd 4 --output-format json < /dev/null > "$RUNNER_TEMP/review.json"
+        env:
+          ARGS: ${{ steps.decide.outputs.args }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          ANTHROPIC_API_KEY: ${{ secrets.COORD_API_KEY }}
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+      - if: steps.promise.outputs.needed == 'true'
+        run: >-
+          "$RUNNER_TEMP/claude/node_modules/.bin/claude" -p "$(cat "$RUNNER_TEMP/promise_prompt.md") 계약 경로: $PATHS. 기준: origin/$BASE"
+          --model claude-opus-5-5 --effort high --setting-sources user --strict-mcp-config
+          --allowedTools "Bash(git *)" Read Grep Glob
+          --max-budget-usd 2 --output-format json < /dev/null > "$RUNNER_TEMP/promise.json"
+        env:
+          PATHS: ${{ steps.promise.outputs.paths }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          ANTHROPIC_API_KEY: ${{ secrets.COORD_API_KEY }}
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+      # 실패해도 올립니다. 잘못된 키나 한도 초과의 사유는 이 파일에만 있습니다.
+      - if: always() && steps.decide.outputs.needed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: review
+          path: ${{ runner.temp }}/review.json
+      - if: always() && steps.promise.outputs.needed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: promise
+          path: ${{ runner.temp }}/promise.json
+  team-review:
+    needs: review
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    # 리뷰가 실패하거나 시간을 넘겨 취소돼도 PR에 알립니다. 리뷰가 필요 없다고 정한 뒤의 실패는 리뷰 실패로 알리지 않습니다.
+    env:
+      POST: ${{ needs.review.outputs.needed == 'true' || (contains(fromJSON('["failure","cancelled"]'), needs.review.result) && needs.review.outputs.needed != 'false') }}
+      PROMISE: ${{ needs.review.outputs.promise == 'true' }}
+    steps:
+      - if: env.POST == 'true' || env.PROMISE == 'true'
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: env.POST == 'true'
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: review
+      - if: env.PROMISE == 'true'
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: promise
+      # 댓글을 달지 못해도 PR을 막지 않습니다.
+      - if: env.PROMISE == 'true'
+        continue-on-error: true
+        run: python3 scripts/coord/promises.py post promise.json "$PR"
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+      - if: env.POST == 'true'
+        continue-on-error: true
+        run: python3 scripts/coord/review.py post review.json "$PR"
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,70 @@
+# 2단계: 부모 이슈에 needs-plan 라벨이 붙으면 플래너를 자동으로 실행합니다.
+# 모델 잡에는 쓰기 토큰이 없고, 모델이 없는 적용 잡이 검증을 통과한 것만 반영합니다.
+name: coordinator-plan
+on:
+  issues:
+    types: [labeled]
+jobs:
+  plan:
+    if: github.event.label.name == 'needs-plan'
+    runs-on: ubuntu-latest
+    environment:
+      name: team-key
+      deployment: false
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --prefix "$RUNNER_TEMP/claude" @anthropic-ai/claude-code@2.1.316
+      - run: python3 scripts/coord/collect.py "$PARENT" > input.json
+        env:
+          PARENT: ${{ github.event.issue.number }}
+          GH_TOKEN: ${{ github.token }}
+          COORD_CAP_LOW: ${{ vars.COORD_CAP_LOW }}
+      # 티켓은 비신뢰 입력이므로 읽기 도구만 줍니다. --tools는 다른 도구를 아예 제공하지 않습니다.
+      # --setting-sources user는 저장소 훅과 MCP 설정을 실행하지 않게 합니다. --bare는 Read만 남겨 파일 탐색이 안 돼 쓰지 않습니다.
+      - run: >-
+          "$RUNNER_TEMP/claude/node_modules/.bin/claude" -p "$(cat .coord/plan_prompt.md input.json)"
+          --setting-sources user --strict-mcp-config --model claude-opus-5-5 --max-budget-usd 5
+          --tools "Read,Grep,Glob" --output-format json < /dev/null > plan.json
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.COORD_API_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plan
+          path: plan.json
+  apply:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+      - run: python3 scripts/coord/apply_plan.py plan.json --parent "$PARENT"
+        env:
+          PARENT: ${{ github.event.issue.number }}
+          GH_TOKEN: ${{ github.token }}
+          COORD_CAP_LOW: ${{ vars.COORD_CAP_LOW }}
+          SLACK_WEBHOOK_URL: ${{ secrets.COORD_SLACK_WEBHOOK }}
+  plan-failed:
+    # 플래너가 실패해도 조용히 멈추지 않게 부모 이슈에 알립니다.
+    needs: plan
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      issues: write
+    steps:
+      - run: |
+          gh issue edit "$PARENT" --repo "$GITHUB_REPOSITORY" --remove-label needs-plan
+          gh issue comment "$PARENT" --repo "$GITHUB_REPOSITORY" --body "플래너 실행이 실패했습니다. Actions 기록을 확인하고 needs-plan 라벨을 다시 붙여 주세요."
+        env:
+          PARENT: ${{ github.event.issue.number }}
+          GH_TOKEN: ${{ github.token }}

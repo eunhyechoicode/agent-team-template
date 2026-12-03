@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# premerge.sh로 이름을 바꾸고 실행 권한을 주면 매일 밤 열린 PR을 모두 병합한 코드로 돌립니다. 사용법: premerge.sh <병합한 폴더> <기록 폴더>
+# 종료 코드 0이면 통과입니다. 실패하면 어느 PR을 추가할 때 깨지는지 반씩 좁혀 다시 호출하므로, PR 테스트보다 빠른 테스트만 적습니다.
+# 이 스크립트는 main의 것이고, 병합한 폴더에는 PR 코드가 있습니다. 키 없는 CI VM에서만 실행됩니다.
+set -eu
+src="$1"
+out="$2"
+mkdir -p "$out"
+
+# 1. 빌드와 빠른 테스트
+# (cd "$src" && npm ci && npm run build && npm test) > "$out/test.log" 2>&1
+
+# 2. 가상 사용자 테스트: mock 모델로 시나리오 전부. 스크립트는 main의 것을 씁니다.
+# python3 scripts/lab/lab.py suite pr --src "$src" --out "$out/lab"

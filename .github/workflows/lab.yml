@@ -1,0 +1,109 @@
+# 가상 사용자 테스트입니다. 실제 에이전트가 MCP로 웹 서비스를 움직이고, 장비 밖에서 화면, 데이터, 파이프라인 결과로 판정합니다.
+# PR은 mock 모델로 키 없이 실행됩니다. 사람이 고른 시나리오를 실제 모델로 돌리려면 gh workflow run lab -f scenario=이름을 씁니다. nightly 테스트는 team-night이 호출합니다.
+# 스크립트와 장비 설정(lab/machines.toml)은 main의 것을 씁니다. PR 코드는 장비 안에서만 실행됩니다.
+name: lab
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, synchronize]
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: 시나리오 이름
+        required: true
+      agent:
+        description: codex, claude, opencode
+        default: codex
+      machine:
+        description: lab/machines.toml의 장비
+        default: linux
+      model:
+        description: scripted, gateway, subscription(main 코드만)
+        default: gateway
+      ref:
+        description: 테스트할 브랜치
+        default: main
+concurrency:
+  group: lab-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  lab:
+    if: >-
+      github.event_name == 'pull_request_target'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.base.ref == github.event.repository.default_branch
+      && !github.event.pull_request.draft
+    # mock 모델이라 키가 없습니다. 팀 서버의 CI VM에서 실행됩니다.
+    runs-on: ${{ fromJSON(vars.COORD_SERVER_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: .lab-src
+          persist-credentials: false
+      - run: |
+          if [ -f .lab-src/lab/lab.toml ] && [ -f scripts/lab/lab.py ]; then
+            python3 scripts/lab/lab.py suite pr --src .lab-src --out lab-out
+          else
+            echo "테스트 환경을 아직 켜지 않았습니다."
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab
+          path: lab-out
+          if-no-files-found: ignore
+          retention-days: 14
+  manual:
+    if: github.event_name == 'workflow_dispatch'
+    # 실제 모델을 쓰므로 진짜 키를 게이트웨이에 둡니다. 장비에는 실행 토큰만 들어갑니다.
+    runs-on: ${{ fromJSON(vars.COORD_LAB_RUNNER || '"ubuntu-latest"') }}
+    environment:
+      name: team-key
+      deployment: false
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          path: .lab-src
+          persist-credentials: false
+      - id: gateway
+        run: scripts/lab/start_gateway.sh
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.COORD_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          LAB_GATEWAY_MAX_TOKENS: ${{ vars.LAB_GATEWAY_MAX_TOKENS }}
+      - run: |
+          if [ "$MODEL" = subscription ] && [ "$REF" != main ]; then
+            echo "구독 테스트는 main 코드만 돌립니다. PR 코드가 로그인 정보를 읽을 수 있습니다."
+            exit 1
+          fi
+          python3 scripts/lab/lab.py run "$SCENARIO" --agent "$AGENT" --machine "$MACHINE" --model "$MODEL" --src .lab-src --out lab-out
+        env:
+          REF: ${{ inputs.ref }}
+          LAB_AGENT_ENV: ${{ inputs.model == 'subscription' && format('{{"CLAUDE_CODE_OAUTH_TOKEN":"{0}"}}', secrets.LAB_CLAUDE_OAUTH_TOKEN) || '' }}
+          LAB_CODEX_AUTH: ${{ inputs.model == 'subscription' && vars.LAB_CODEX_AUTH || '' }}
+          SCENARIO: ${{ inputs.scenario }}
+          AGENT: ${{ inputs.agent }}
+          MACHINE: ${{ inputs.machine }}
+          MODEL: ${{ inputs.model == 'gateway' && steps.gateway.outputs.model || inputs.model }}
+      - if: always()
+        run: mkdir -p lab-out && cp "$RUNNER_TEMP/gateway.jsonl" lab-out/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab
+          path: lab-out
+          if-no-files-found: ignore
+          retention-days: 14

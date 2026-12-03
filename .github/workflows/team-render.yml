@@ -1,0 +1,41 @@
+# Mac과 Windows GPU 장비에서 렌더링해 기준 이미지와 비교합니다. 장비에는 키를 두지 않습니다.
+# nightly 점검이 main으로 호출하고, PR에 render-test 라벨을 붙이면 그 PR로 실행됩니다. 필수 체크가 아닙니다.
+# COORD_RENDER_RUNNERS 예: [{"device":"mac","labels":["self-hosted","render-mac"]},{"device":"windows","labels":["self-hosted","render-windows"]}]
+name: team-render
+on:
+  workflow_call:
+  pull_request:
+    types: [labeled]
+jobs:
+  render:
+    if: vars.COORD_RENDER_RUNNERS != '' && (github.event_name != 'pull_request' || (github.event.label.name == 'render-test' && github.event.pull_request.head.repo.full_name == github.repository))
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(vars.COORD_RENDER_RUNNERS) }}
+    runs-on: ${{ matrix.target.labels }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          persist-credentials: false
+      # 결과 이미지도 남깁니다. 장비에 들어가지 않고 내려받아 보고 기준 이미지로 올립니다.
+      - shell: bash
+        run: |
+          py="$(command -v python3 || command -v python)"
+          mkdir -p "night-data/render-$DEVICE"
+          scripts/verify/render.sh "$DEVICE" render-out > "night-data/render-$DEVICE/render.log" 2>&1 || echo "렌더링 명령 실패: 종료 코드 $?" >> "night-data/render-$DEVICE/render.log"
+          [ ! -d render-out ] || cp -R render-out "night-data/render-$DEVICE/out"
+          "$py" scripts/verify/compare_images.py "tests/render/baseline/$DEVICE" render-out --device "$DEVICE" --diff-dir "night-data/render-$DEVICE/diff" --findings "night-data/render-$DEVICE/render.findings.json" | tee "night-data/render-$DEVICE/compare.log"
+          exit "${PIPESTATUS[0]}"
+        env:
+          DEVICE: ${{ matrix.target.device }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: night-render-${{ matrix.target.device }}
+          path: night-data
+          retention-days: 14

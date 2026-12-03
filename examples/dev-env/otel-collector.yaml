@@ -1,0 +1,21 @@
+# 팀 서버의 OTel Collector입니다. VM과 제품 서버의 추적을 받아 Langfuse로 넘깁니다.
+# LANGFUSE_AUTH는 "공개키:비밀키"를 base64로 바꾼 값입니다. 파일에 적지 말고 환경 변수로 줍니다.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+processors:
+  batch: {}
+exporters:
+  otlphttp/langfuse:
+    endpoint: http://langfuse-web:3000/api/public/otel
+    headers:
+      Authorization: "Basic ${env:LANGFUSE_AUTH}"
+      x-langfuse-ingestion-version: "4"
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlphttp/langfuse]

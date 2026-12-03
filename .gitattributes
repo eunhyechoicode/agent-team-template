@@ -1,0 +1,9 @@
+# Windows 장비에서 받아도 셸 스크립트가 깨지지 않고, 기준 이미지가 변환되지 않게 합니다.
+*.sh text eol=lf
+*.png binary
+
+# 3D 장면이나 모델처럼 병합할 수 없는 파일은 Git LFS로 두고 잠급니다. 쓰는 형식만 주석을 풉니다.
+# lockable이면 받은 파일이 읽기 전용이 되고, git lfs lock <파일>로 잠근 사람만 고칩니다. 병합 후 git lfs unlock <파일>로 풉니다.
+# *.blend filter=lfs diff=lfs merge=lfs -text lockable
+# *.fbx filter=lfs diff=lfs merge=lfs -text lockable
+# *.usdc filter=lfs diff=lfs merge=lfs -text lockable

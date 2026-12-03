@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# worktree_setup.sh로 이름을 바꾸고 실행 권한을 주면 pickup.py가 새 폴더를 만든 뒤 한 번 실행합니다.
+# COORD_PORT_BASE를 환경 변수로 받습니다. 실패해도 작업 시작은 막지 않습니다.
+set -euo pipefail
+
+# 빌드 캐시를 폴더끼리 공유합니다. 스택에 맞게 고칩니다.
+# export SCCACHE_DIR="$HOME/.cache/sccache"
+
+# 의존성을 미리 받아 첫 빌드를 줄입니다.
+# pnpm install --frozen-lockfile --prefer-offline
+
+# 개발용 설정을 복사합니다. 운영 키는 두지 않습니다.
+# cp ../shop/.env.development .env

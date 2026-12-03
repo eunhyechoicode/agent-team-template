@@ -1,0 +1,35 @@
+# 모델 없이 PR을 자동으로 병합할 것과 사람이 볼 것으로 분류합니다(triage). 스크립트는 언제나 기본 브랜치의 것을 쓰고 PR 코드를 실행하지 않습니다.
+# 이 파일에서 PR 브랜치를 checkout하지 마세요.
+# 결과는 PR의 마지막 커밋에 남기는 triage 상태입니다. 브랜치 보호 규칙에서 triage를 필수 체크로 걸고 출처를 GitHub Actions로 지정합니다.
+# 이 잡(triage / run) 자체는 필수 체크로 걸지 않습니다. 건너뛴 잡은 통과로 처리되기 때문입니다.
+# 리뷰 봇이 고칠 것을 남긴 커밋에는 triage/이름 상태도 남깁니다. 지적을 봤다는 기록이고 필수 체크로 걸지 않습니다.
+name: triage
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, labeled, unlabeled]
+  pull_request_review:
+    types: [submitted, dismissed]
+  issue_comment:
+    types: [created]
+concurrency:
+  group: triage-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+jobs:
+  run:
+    # 검증 판정 표식이 없는 댓글은 건너뜁니다. 잡마다 최소 1분이 과금됩니다.
+    if: github.event_name != 'issue_comment' || (github.event.issue.pull_request && contains(github.event.comment.body, '<!-- verify:'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - run: python3 scripts/coord/triage.py
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,164 @@
+# 매일 밤 main 코드로 렌더링 비교, 무거운 테스트, 가상 사용자 테스트, 전체 점검을 돌립니다. 시간은 UTC이고 아래 값은 평일 한국 시간 오전 2시 23분입니다. GitHub가 정각 무렵의 예약 실행을 늦추거나 빠뜨릴 수 있어 정각을 피합니다.
+# 열린 PR을 모두 main 위에 임시로 병합해 보는 일(premerge, 임시 병합 테스트)도 여기서 실행됩니다. 기능 목록의 누락과 코드 오너가 없는 파일은 결과를 남길 때 함께 보고합니다.
+# 키가 필요 없는 무거운 일은 팀 서버에서, 회사 키를 쓰는 일은 GitHub-hosted 러너에서 실행됩니다.
+# 모델 잡에는 쓰기 토큰이 없고, 모델이 없는 잡이 결과를 GitHub에 남깁니다. 처음에는 기록만 합니다(.coord/config.ini의 [night] mode).
+name: team-night
+on:
+  schedule:
+    - cron: "23 17 * * 0-4"
+  workflow_dispatch:
+jobs:
+  render:
+    uses: ./.github/workflows/team-render.yml
+    permissions:
+      contents: read
+  checks:
+    runs-on: ${{ fromJSON(vars.COORD_SERVER_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          mkdir -p night-data/checks
+          if [ -x scripts/verify/night.sh ]; then
+            scripts/verify/night.sh night-data/checks > night-data/checks/night.log 2>&1 || echo "night.sh 실패: 종료 코드 $?" >> night-data/checks/night.log
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: night-checks
+          path: night-data
+  premerge:
+    # 열린 PR을 모두 main 위에 병합해 테스트합니다. PR 코드가 돌기 때문에 키 없는 CI VM에서 실행됩니다.
+    # 읽기 토큰은 PR을 받는 단계에만 넘기고, PR 코드가 도는 단계에는 넘기지 않습니다.
+    runs-on: ${{ fromJSON(vars.COORD_SERVER_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 scripts/coord/premerge.py fetch night-data/premerge
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: python3 scripts/coord/premerge.py run night-data/premerge
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: night-premerge
+          path: night-data
+  lab:
+    # 가상 사용자 테스트입니다. 진짜 키는 게이트웨이 단계에만 두고, VM에는 실행 토큰만 들어갑니다. 키가 없으면 mock 모델로 실행됩니다.
+    runs-on: ${{ fromJSON(vars.COORD_LAB_RUNNER || '"ubuntu-latest"') }}
+    environment:
+      name: team-key
+      deployment: false
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: gateway
+        run: scripts/lab/start_gateway.sh
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.COORD_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          LAB_GATEWAY_MAX_TOKENS: ${{ vars.LAB_GATEWAY_MAX_TOKENS }}
+      - run: |
+          mkdir -p night-data/lab
+          if [ -f lab/lab.toml ]; then
+            python3 scripts/lab/lab.py suite night --model "$MODEL" --src . --out night-data/lab || echo "가상 사용자 테스트 실패가 있습니다. 결과는 night-data/lab에 있습니다."
+          fi
+        env:
+          MODEL: ${{ steps.gateway.outputs.model }}
+      - if: always()
+        # 요청마다 토큰, 세션, 추적 ID를 남긴 기록입니다. 당번이 주간 요약에 씁니다.
+        run: mkdir -p night-data/lab && cp "$RUNNER_TEMP/gateway.jsonl" night-data/lab/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: night-lab
+          path: night-data
+  sweep:
+    needs: [render, checks, premerge, lab]
+    if: always()
+    runs-on: ubuntu-latest
+    environment:
+      name: team-key
+      deployment: false
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+      pull-requests: read
+    env:
+      HAS_KEY: ${{ secrets.COORD_API_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          path: night-data
+          pattern: night-*
+          merge-multiple: true
+      - run: scripts/coord/night_collect.sh night-data
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      - if: env.HAS_KEY == 'true'
+        run: |
+          scripts/coord/isolation.sh
+          npm install --prefix "$RUNNER_TEMP/claude" @anthropic-ai/claude-code@2.1.316
+      # 세션을 나누지 않고 하나에 모든 자료를 줍니다. --setting-sources user는 저장소 훅과 MCP 설정을 실행하지 않게 합니다.
+      - if: env.HAS_KEY == 'true'
+        run: >-
+          "$RUNNER_TEMP/claude/node_modules/.bin/claude" -p "$(cat .coord/night_prompt.md)"
+          --model claude-opus-5-5 --effort high --setting-sources user --strict-mcp-config
+          --allowedTools "Bash(git *)" "Bash(./scripts/verify/*)" Read Grep Glob Agent
+          --max-budget-usd 5 --output-format json < /dev/null > night.json
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.COORD_API_KEY }}
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: night-result
+          path: |
+            night.json
+            night-data/**/*.findings.json
+  file:
+    needs: sweep
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # 임시 병합 테스트가 찾은 문제를 해당 PR에 알리려고 PR 쓰기 권한이 있습니다. 모델과 PR 코드는 돌지 않습니다.
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: night-result
+          path: result
+      - run: python3 scripts/coord/night.py result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SWEEP_RESULT: ${{ needs.sweep.result }}
+          SLACK_WEBHOOK_URL: ${{ secrets.COORD_SLACK_WEBHOOK }}

@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "deny": ["Bash(gh pr review:*)", "Bash(gh pr merge:*)"]
+  },
+  "worktree": {"baseRef": "head"},
+  "hooks": {
+    "SessionStart": [
+      {"hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/coord/notice.py session", "timeout": 20}]}
+    ],
+    "PreToolUse": [
+      {"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/coord/notice.py pretool", "timeout": 15}]}
+    ],
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/coord/notice.py stop", "timeout": 20}]}
+    ]
+  }
+}

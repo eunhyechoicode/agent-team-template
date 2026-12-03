@@ -1,0 +1,35 @@
+# 가상 사용자 한 사람의 장면입니다. 말을 넣고, 무슨 일이 일어나야 하는지 적습니다.
+name = "제목을 바꾸고 파이프라인을 돌린다"
+say = "스튜디오 제목을 '봄 캠페인 {run}'으로 바꾸고, 항목 '시안 A'를 더하고, resize 파이프라인을 돌려서 끝나면 알려 줘."
+budget_usd = 1
+timeout_seconds = 300
+
+# PR 테스트에서 모델 대신 쓰는 미리 정해 둔 응답입니다. 실제 에이전트가 이 순서로 도구를 호출합니다.
+[script]
+steps = [
+  { tool = "set_title", args = { text = "봄 캠페인 {run}" } },
+  { tool = "add_item", args = { name = "시안 A" } },
+  { tool = "run_pipeline", args = { name = "resize" } },
+  { tool = "pipeline_status", args = { name = "resize" } },
+  { say = "제목을 바꾸고 파이프라인을 돌렸습니다." },
+]
+
+# 장비 밖에서 판정합니다.
+[expect]
+mcp_calls = ["set_title", "add_item", "run_pipeline"]
+ui_text = ["봄 캠페인 {run}", "시안 A", "resize: done"]
+ui_not = ["오류"]
+ui_wait_seconds = 20
+# Skill이 에이전트를 거쳐 모델까지 전달됐는지 봅니다. 미리 정해 둔 응답일 때만 확인합니다.
+model_saw = ["studio-lab-skill"]
+
+[[expect.data]]
+url = "/api/state"
+path = "title"
+equals = "봄 캠페인 {run}"
+
+[[expect.data]]
+url = "/api/pipelines/resize"
+path = "status"
+equals = "done"
+wait_seconds = 30

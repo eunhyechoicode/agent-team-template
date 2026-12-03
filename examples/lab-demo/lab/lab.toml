@@ -1,0 +1,39 @@
+# 가상 사용자 테스트 환경 설정입니다. 저장소 루트의 lab/lab.toml로 둡니다. 이 예시는 시범 제품(lab/demo/server.py)을 돌립니다.
+
+[product]
+# 테스트 장비 안에서 웹 서비스를 띄우는 명령입니다. 실제 제품은 docker compose up -d --wait 같은 명령을 적습니다.
+start = "{python} lab/demo/server.py {port}"
+port = 8700
+health = "/health"
+# 브라우저로 열어 둘 화면입니다.
+page = "/"
+mcp = "/mcp"
+mcp_name = "studio"
+# 에이전트에 넣을 Skill 폴더입니다.
+skills = "lab/skills"
+# MCP 도구의 계약입니다. 없으면 비교를 건너뜁니다.
+contract = "lab/contracts/mcp-tools.json"
+
+# 저장소를 나눴을 때만 적습니다. assemble.py가 components/<이름>에 받습니다. start 명령은 그 경로를 씁니다.
+# [components.web]
+# repo = "조직/web"
+# [components.local-server]
+# repo = "조직/local-server"
+
+[browser]
+version = "1.64.1"
+
+[agents.codex]
+package = "@openai/codex"
+version = "0.153.1"
+model = "gpt-5.6-terra"
+
+[agents.claude]
+package = "@anthropic-ai/claude-code"
+version = "2.1.316"
+model = "claude-sonnet-5-5"
+
+[agents.opencode]
+package = "opencode-ai"
+version = "1.19.5"
+model = "anthropic/claude-sonnet-5-5"
