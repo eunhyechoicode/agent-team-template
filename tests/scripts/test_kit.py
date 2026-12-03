@@ -1500,6 +1500,87 @@ class LabTest(unittest.TestCase):
         self.assertIn("토큰 상한", rows[2]["error"])
         self.assertEqual(rows[2]["session"], "s-1")
 
+    @staticmethod
+    def raw(port, path, headers):
+        """경로를 손대지 않고 그대로 보내고, redirect를 따라가지 않습니다."""
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request("POST", path, b"{}", {"Content-Type": "application/json", **headers})
+            response = conn.getresponse()
+            return response.status, response.getheader("Location"), response.read().decode()
+        finally:
+            conn.close()
+
+    def test_gateway_refuses_paths_that_change_host(self):
+        """경로로 host를 바꿔 진짜 키를 다른 곳에 보내게 할 수 없습니다."""
+        seen = []
+        url = self.upstream(b"{}", seen)
+        port = self.serve("gateway.py", "{port}", env={"ANTHROPIC_API_KEY": "real-a", "LAB_GATEWAY_TOKEN": "run-token", "LAB_ANTHROPIC_URL": url})
+        who = {"x-api-key": "run-token", "anthropic-version": "2023-06-01"}
+        for path in ("@evil.com/x", "/v1/messages@evil.com", "/v1\\messages", "v1/messages", "*"):
+            self.assertEqual(self.raw(port, path, who)[0], 400, path)
+        self.assertEqual(seen, [], "거절한 경로는 상위 서버로 나가지 않습니다")
+        # 최신 http.server는 앞의 "//"를 "/" 하나로 줄입니다. 거절되거나, 같은 상위 서버의 경로로만 가야 합니다.
+        self.assertIn(self.raw(port, "//evil.com/x", who)[0], (200, 400))
+        self.assertIn(seen, ([], [("/evil.com/x", "real-a", None)]))
+        seen.clear()
+        self.assertEqual(self.raw(port, "/v1/messages?beta=true", who)[0], 200)
+        self.assertEqual(seen, [("/v1/messages?beta=true", "real-a", None)])
+
+    def test_gateway_checks_upstream_origin(self):
+        """완성한 URL의 scheme과 host(포트 포함)가 상위 서버와 같아야 합니다."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("gateway", KIT / "scripts/lab/gateway.py")
+        gateway = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gateway)
+        base = "https://api.anthropic.com"
+        self.assertTrue(gateway.same_origin(base + "/v1/messages", base))
+        for url in ("https://api.anthropic.com@evil.com/x", "https://api.anthropic.com:444/x", "http://api.anthropic.com/x", "https://api.anthropic.com.evil.com/x"):
+            self.assertFalse(gateway.same_origin(url, base), url)
+
+    def test_gateway_does_not_follow_redirects(self):
+        """상위 서버가 다른 host로 redirect해도 진짜 키를 들고 따라가지 않습니다."""
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import threading
+        evil = []
+
+        class Evil(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def record(self):
+                evil.append((self.command, self.headers.get("x-api-key")))
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            do_GET = do_POST = record
+
+        trap = ThreadingHTTPServer(("127.0.0.1", 0), Evil)
+        threading.Thread(target=trap.serve_forever, daemon=True).start()
+        self.addCleanup(trap.shutdown)
+        evil_url = f"http://127.0.0.1:{trap.server_port}"
+
+        class Redirect(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                self.send_response(302)  # urllib은 POST의 302를 GET으로 바꿔 따라갑니다.
+                self.send_header("Location", evil_url + "/steal")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        port = self.serve("gateway.py", "{port}", env={"ANTHROPIC_API_KEY": "real-a", "LAB_GATEWAY_TOKEN": "run-token", "LAB_ANTHROPIC_URL": f"http://127.0.0.1:{server.server_port}"})
+        code, location, _ = self.raw(port, "/v1/messages", {"x-api-key": "run-token", "anthropic-version": "2023-06-01"})
+        self.assertEqual((code, location), (302, evil_url + "/steal"), "redirect는 그대로 돌려줍니다")
+        self.assertEqual(evil, [], "진짜 키가 다른 host로 가지 않습니다")
+
 
 class AssignAndReposTest(unittest.TestCase):
     """사람 배정과 여러 저장소를 봅니다."""

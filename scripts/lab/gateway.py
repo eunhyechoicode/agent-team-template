@@ -11,6 +11,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 UPSTREAM = {"anthropic": os.environ.get("LAB_ANTHROPIC_URL", "https://api.anthropic.com"), "openai": os.environ.get("LAB_OPENAI_URL", "https://api.openai.com")}
@@ -28,6 +29,22 @@ def real_key(name):
 
 def limit(name, default):
     return int(os.environ.get(name) or default)  # 저장소 변수가 비어 있으면 기본값입니다.
+
+
+def same_origin(url, base):
+    """scheme과 host(포트 포함)가 상위 서버와 같아야 진짜 키를 붙여 보냅니다."""
+    a, b = urlsplit(url), urlsplit(base)
+    return (a.scheme, a.netloc) == (b.scheme, b.netloc)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """redirect를 따라가면 진짜 키가 다른 host로 갈 수 있습니다. 3xx는 그대로 돌려줍니다."""
+
+    def redirect_request(self, *args):
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
 
 
 def read_usage(text):
@@ -75,14 +92,20 @@ class Handler(BaseHTTPRequestHandler):
             if USED[0] >= limit("LAB_GATEWAY_MAX_TOKENS", 50_000_000):
                 return self.refuse(429, "이번 테스트의 토큰 상한을 넘었습니다")
         name = "anthropic" if self.headers.get("anthropic-version") or self.path.startswith("/v1/messages") else "openai"
+        # 경로가 "/"로 시작하는 평범한 절대 경로여야 합니다. "@evil.com/x"나 "//evil.com"은 host를 바꿉니다.
+        if not re.fullmatch(r"/(?!/)[^@\\\s]*", self.path):
+            return self.refuse(400, "경로가 올바르지 않습니다")
+        url = UPSTREAM[name] + self.path
+        if not same_origin(url, UPSTREAM[name]):
+            return self.refuse(400, "상위 서버가 아닌 곳으로 가는 요청입니다")
         if not real_key(name):
             return self.refuse(503, f"{name} 키가 없습니다")
         headers = {k: v for k, v in self.headers.items() if k.lower() not in DROP}
         headers.update({"x-api-key": real_key(name)} if name == "anthropic" else {"Authorization": f"Bearer {real_key(name)}"})
         started = time.time()
-        request = urllib.request.Request(UPSTREAM[name] + self.path, body, headers, method=self.command)
+        request = urllib.request.Request(url, body, headers, method=self.command)
         try:
-            response = urllib.request.urlopen(request, timeout=900)
+            response = OPENER.open(request, timeout=900)
         except urllib.error.HTTPError as exc:
             response = exc
         except OSError as exc:
