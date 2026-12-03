@@ -3020,8 +3020,6 @@ class BootstrapTest(unittest.TestCase):
     def test_actions_policy_allows_every_workflow_event(self):
         """정책은 허용 목록입니다. 워크플로에 새 트리거를 넣고 정책에 빠뜨리면 그 워크플로가 돌지 않습니다."""
         policy = json.loads((KIT / ".coord/actions-policy.json").read_text(encoding="utf-8"))
-        self.assertIn('"coordinator"', (KIT / "scripts/coord/bootstrap.sh").read_text(encoding="utf-8"), "스크립트가 찾는 정책 이름과 같아야 합니다")
-        self.assertEqual(policy["name"], "coordinator")
         allowed = set(policy["rules"][0]["parameters"]["allowed_events"])
         used = set()
         for path in sorted((KIT / ".github/workflows").glob("*.y*ml")):
@@ -3035,6 +3033,20 @@ class BootstrapTest(unittest.TestCase):
             used |= set(re.findall(r"^  ([a-z_]+):", block.group(1), re.M))
         self.assertIn("pull_request_target", used)
         self.assertEqual(sorted(used - allowed), [], "정책의 allowed_events에 넣어야 합니다")
+
+    def test_actions_policy_is_applied_only_from_main(self):
+        """정책 파일이 main에 병합되면 CI가 적용합니다. 관리 토큰을 쓰므로 PR 이벤트로는 돌지 않고 main 전용 environment에서만 읽습니다."""
+        whole = (KIT / ".github/workflows/actions-policy.yml").read_text(encoding="utf-8")
+        trigger = whole.split("\njobs:\n", 1)[0]
+        self.assertNotIn("pull_request", trigger)
+        self.assertIn("branches: [main]", trigger)
+        for path in (".coord/actions-policy.json", "scripts/coord/apply_policy.sh"):
+            self.assertIn(f"- {path}", trigger)
+        self.assertIn("name: admin", whole)
+        self.assertIn("secrets.COORD_ADMIN_TOKEN", whole)
+        self.assertIn("scripts/coord/apply_policy.sh", whole)
+        done, calls = self.boot("--apply")
+        self.assertTrue([c for c in calls if "environments/admin " in c + " "], "bootstrap.sh가 admin environment를 만듭니다")
 
     def test_unknown_option_is_refused(self):
         done, calls = self.boot("--aply")

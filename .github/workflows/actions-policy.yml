@@ -1,0 +1,36 @@
+# .coord/actions-policy.json을 저장소 Actions 정책으로 적용합니다. main에 병합된 뒤에만 돌고, PR에서는 돌지 않습니다.
+# push와 workflow_dispatch는 GitHub의 기본 정책에 막히지 않으므로, 정책이 없는 저장소에서도 첫 정책을 만듭니다.
+# 정책을 바꾸려면 저장소 관리 권한이 필요해 GITHUB_TOKEN 대신 main 전용 environment admin의 COORD_ADMIN_TOKEN을 씁니다.
+name: actions-policy
+on:
+  push:
+    branches: [main]
+    paths:
+      - .coord/actions-policy.json
+      - scripts/coord/apply_policy.sh
+      - .github/workflows/actions-policy.yml
+  workflow_dispatch:
+concurrency:
+  group: actions-policy
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment:
+      name: admin
+      deployment: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::environment admin에 COORD_ADMIN_TOKEN이 없습니다. README \"GitHub 시크릿과 변수\"를 보고 등록해 주세요."
+            exit 1
+          fi
+          scripts/coord/apply_policy.sh
+        env:
+          GH_TOKEN: ${{ secrets.COORD_ADMIN_TOKEN }}
+          GH_REPO: ${{ github.repository }}
