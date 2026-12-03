@@ -83,11 +83,11 @@ scripts/coord/bootstrap.sh --apply --no-rules
 gh workflow disable coordinator-plan
 ```
 
-**6. Slack 알림을 쓰려면 `COORD_SLACK_WEBHOOK`을 넣습니다.** 없으면 이슈 댓글로만 알립니다. 넣는 법은 바로 아래에 있습니다.
+**6. Slack 알림을 쓰려면 `COORD_SLACK_WEBHOOK`을 넣습니다.** 없으면 이슈 댓글로만 알립니다. 웹훅은 아래 "Slack 웹훅 만들기"대로 만들고, 넣는 법은 바로 아래에 있습니다.
 
 ## GitHub 시크릿과 변수
 
-워크플로가 읽는 시크릿과 변수는 저장소 루트의 `.env.secrets.example`과 `.env.variables.example`에 모두 있습니다. 줄마다 꼭 필요한지, 비었을 때 어떻게 되는지, 어느 단계에서 쓰는지 적었습니다. 값은 로컬 `.env`가 아니라 GitHub 설정에 들어갑니다. 설치 4번에서 `team-key` environment를 만든 뒤 진행합니다.
+워크플로가 읽는 시크릿과 변수는 저장소 루트의 `.env.secrets.example`과 `.env.variables.example`에 모두 있습니다. 줄마다 꼭 필요한지, 비었을 때 어떻게 되는지, 어느 단계에서 쓰는지, 값을 어디서 얻는지 적었습니다. 값은 로컬 `.env`가 아니라 GitHub 설정에 들어갑니다. 설치 4번에서 `team-key` environment를 만든 뒤 진행합니다.
 
 **1. 복사해서 지금 단계에 필요한 줄만 채웁니다.** 채운 파일은 git에 올라가지 않습니다. 값은 항상 `KEY='값'`처럼 작은따옴표로 감쌉니다. 따옴표가 없거나 큰따옴표면 `gh`가 `$VAR`를 내 셸 환경의 값으로 바꾸고, 따옴표가 없으면 ` #` 뒤를 주석으로 버립니다.
 
@@ -124,6 +124,33 @@ rm .env.secrets .env.variables
 ```
 
 다음 단계에서는 다시 복사해 새로 필요한 줄만 채우고 같은 명령을 돌립니다. 빈 줄은 건너뛰므로 이미 넣은 값은 그대로입니다.
+
+### Slack 웹훅 만들기
+
+`COORD_SLACK_WEBHOOK`은 Slack Incoming Webhook 주소입니다. 코디네이터가 일일 요약, 정지 의심, 리뷰 대기, 병합 중단 알림을 이 주소로 보냅니다. GitHub의 Slack 앱이나 Jira Cloud for Slack과는 별개입니다.
+
+1. api.slack.com/apps에서 **Create New App → From a manifest**를 고르고 워크스페이스를 정한 뒤 아래를 붙여 넣습니다.
+2. 앱이 만들어지면 **Incoming Webhooks → Add New Webhook**에서 알림 받을 채널을 고르고 허용합니다. 워크스페이스에 따라 관리자 승인이 필요합니다.
+3. 나온 `https://hooks.slack.com/services/...` 주소를 `.env.secrets`의 `COORD_SLACK_WEBHOOK`에 작은따옴표로 넣고 위 순서대로 등록합니다. 이 주소만 있으면 누구나 그 채널에 글을 올릴 수 있으니 다른 곳에 남기지 않습니다.
+
+```yaml
+display_information:
+  name: Coordinator
+  description: 일일 요약과 사람이 볼 알림을 올립니다. AI가 아니라 정해진 규칙대로만 움직입니다.
+  background_color: "#2c2d30"
+features:
+  bot_user:
+    display_name: Coordinator
+    always_online: false
+oauth_config:
+  scopes:
+    bot:
+      - incoming-webhook
+settings:
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false
+```
 
 ## 장비 세우기
 
