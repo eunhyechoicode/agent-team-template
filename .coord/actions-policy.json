@@ -1,0 +1,23 @@
+{
+  "name": "coordinator",
+  "enforcement": "active",
+  "rules": [
+    {
+      "type": "restrict_action_events",
+      "parameters": {
+        "allowed_events": [
+          "issue_comment",
+          "issues",
+          "merge_group",
+          "pull_request",
+          "pull_request_review",
+          "pull_request_target",
+          "push",
+          "schedule",
+          "workflow_call",
+          "workflow_dispatch"
+        ]
+      }
+    }
+  ]
+}

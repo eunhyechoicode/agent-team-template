@@ -44,6 +44,16 @@ for name in team-key staging production release; do
   run gh api --silent -X PUT "repos/{owner}/{repo}/environments/$name" --input .coord/environment.json
   run gh api --silent -X POST "repos/{owner}/{repo}/environments/$name/deployment-branch-policies" -f name="$main" -f type=branch
 done
+# 공개 저장소는 Actions 정책이 없으면 GitHub가 pull_request_target 워크플로를 막습니다(2026-12-02부터).
+# 정책은 허용 목록이라 워크플로가 쓰는 이벤트를 모두 적습니다. 같은 이름의 정책이 있으면 고칩니다.
+policy_api=(gh api --silent -H "X-GitHub-Api-Version: 2026-03-10")
+policy_id="$(gh api -H "X-GitHub-Api-Version: 2026-03-10" "repos/{owner}/{repo}/actions/policies" --jq '.policies[] | select(.name == "coordinator") | .id' 2>/dev/null || true)"
+if [ -n "$policy_id" ]; then
+  policy_call=(-X PUT "repos/{owner}/{repo}/actions/policies/$policy_id")
+else
+  policy_call=(-X POST "repos/{owner}/{repo}/actions/policies")
+fi
+run "${policy_api[@]}" "${policy_call[@]}" --input .coord/actions-policy.json || echo "Actions 정책을 만들지 못했습니다. 공개 저장소라면 Settings → Actions → Policies에서 .coord/actions-policy.json의 이벤트를 허용해 주세요." >&2
 if [ "$rules" = 0 ]; then
   echo "브랜치 보호 규칙 없이 설치했습니다. GitHub가 병합을 막지 않으므로 병합은 scripts/coord/merge.py로만 합니다."
   exit 0

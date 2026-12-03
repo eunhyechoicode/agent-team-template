@@ -61,7 +61,7 @@ cp coordinator-kit/examples/ci.yml coordinator-kit/examples/after-merge.yml coor
 
 **3. PR로 병합합니다.** 워크플로는 기본 브랜치에 있어야 실행됩니다.
 
-**4. 라벨, environment(키를 두는 곳), 브랜치 보호 규칙, 워크플로 보호 규칙을 만듭니다.** 저장소 관리자 권한이 필요합니다. 먼저 인자 없이 돌려 명령을 확인합니다.
+**4. 라벨, environment(키를 두는 곳), Actions 정책, 브랜치 보호 규칙, 워크플로 보호 규칙을 만듭니다.** 저장소 관리자 권한이 필요합니다. Actions 정책은 `.coord/actions-policy.json`에 적힌 이벤트로만 워크플로가 돌게 합니다. 공개 저장소는 이 정책이 없으면 GitHub가 `pull_request_target`을 막아 리뷰와 분류 워크플로가 돌지 않습니다. 워크플로에 새 이벤트를 쓰면 이 파일에도 넣습니다. 먼저 인자 없이 돌려 명령을 확인합니다.
 
 ```bash
 scripts/coord/bootstrap.sh
@@ -71,7 +71,7 @@ scripts/coord/bootstrap.sh
 scripts/coord/bootstrap.sh --apply
 ```
 
-브랜치 보호 규칙을 쓸 수 없는 저장소(무료 요금제의 비공개 저장소)에서는 `--no-rules`를 붙입니다. 브랜치 보호 규칙과 auto-merge를 건너뛰고 라벨, 병합 설정, environment만 만듭니다. 이때 병합은 `merge.py`로만 합니다(아래 "규칙 없이 병합하기").
+브랜치 보호 규칙을 쓸 수 없는 저장소(무료 요금제의 비공개 저장소)에서는 `--no-rules`를 붙입니다. 브랜치 보호 규칙과 auto-merge를 건너뛰고 라벨, 병합 설정, environment, Actions 정책만 만듭니다. 이때 병합은 `merge.py`로만 합니다(아래 "규칙 없이 병합하기").
 
 ```bash
 scripts/coord/bootstrap.sh --apply --no-rules
