@@ -13,8 +13,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-KIT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(KIT / "tests"))
+KIT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(KIT / "tests/scripts"))
 sys.path.insert(0, str(KIT / "scripts/coord"))
 sys.path.insert(0, str(KIT / "scripts/verify"))
 import compare_images  # noqa: E402

@@ -3,7 +3,7 @@
 # 사용법: agent_trial.sh <kit_stale|kit_mid|kit_mid_fast|kit_none> <n>
 set -uo pipefail
 COND="$1"; N="$2"
-KIT="$(cd "$(dirname "$0")/.." && pwd)"
+KIT="$(cd "$(dirname "$0")/../.." && pwd)"
 TOY="$KIT/../coordinator-test/change-notice"
 OUT_DIR="$KIT/tests/results"
 RUN="$OUT_DIR/runs/$COND-$N"
