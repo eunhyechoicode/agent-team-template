@@ -2,18 +2,18 @@
 # Use personal accounts, not teams or machine accounts.
 
 # Top-level files
-/*                @eunhyechoicode
+/*                @YOUR_GITHUB_LOGIN
 
 # Example project
-/src/             @eunhyechoicode
-/tests/           @eunhyechoicode
+/src/             @YOUR_GITHUB_LOGIN
+/tests/           @YOUR_GITHUB_LOGIN
 
 # Kit docs and examples
-/docs/            @eunhyechoicode
-/examples/        @eunhyechoicode
+/docs/            @YOUR_GITHUB_LOGIN
+/examples/        @YOUR_GITHUB_LOGIN
 
 # Rules and automation (risky paths, reviewed by the lead)
-/.github/         @eunhyechoicode
-/.claude/         @eunhyechoicode
-/.coord/          @eunhyechoicode
-/scripts/         @eunhyechoicode
+/.github/         @YOUR_GITHUB_LOGIN
+/.claude/         @YOUR_GITHUB_LOGIN
+/.coord/          @YOUR_GITHUB_LOGIN
+/scripts/         @YOUR_GITHUB_LOGIN
