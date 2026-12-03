@@ -1,4 +1,5 @@
 """키트 스크립트를 실제 프로세스로 돌리는 테스트입니다. GitHub는 가짜 서버, Git은 실제 로컬 저장소입니다."""
+import fnmatch
 import json
 import os
 import re
@@ -3007,32 +3008,32 @@ class BootstrapTest(unittest.TestCase):
         self.assertEqual(calls, [])
 
 
-class EnvGuardTest(unittest.TestCase):
-    """env_guard.py는 값을 채운 .env.secrets, .env.variables를 건드리는 셸 명령을 막고 .example 파일은 둡니다. 판단할 수 없으면 막습니다."""
+class EnvDenyTest(unittest.TestCase):
+    """값을 채운 .env.secrets, .env.variables는 Read, Edit, Bash deny 규칙으로 막고 .example 파일은 둡니다.
+    Bash 규칙은 fnmatch로 흉내 내 확인합니다. Claude Code의 실제 판정(복합 명령 분리 등)을 증명하지는 않습니다."""
 
-    def guard(self, stdin):
-        done = subprocess.run([sys.executable, str(KIT / "scripts/coord/env_guard.py")], input=stdin, capture_output=True, text=True, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
-        self.assertEqual(done.returncode, 0, done.stderr)
-        return json.loads(done.stdout)["hookSpecificOutput"] if done.stdout.strip() else None
+    NAMES = (".env.secrets", ".env.variables")
 
-    def bash(self, command):
-        return self.guard(json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}))
+    def deny(self):
+        return json.loads((KIT / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]["deny"]
 
-    def test_filled_files_are_denied(self):
-        for command in ("cat .env.secrets", "grep X ./.env.variables", "cp .env.secrets.example .env.secrets"):
-            out = self.bash(command)
-            self.assertIsNotNone(out, command)
-            self.assertEqual(out["hookEventName"], "PreToolUse")
-            self.assertEqual(out["permissionDecision"], "deny", command)
-            self.assertIn("사람이", out["permissionDecisionReason"])
+    def test_deny_rules_exist(self):
+        deny = self.deny()
+        self.assertIn("Bash(gh pr merge:*)", deny, "기존 규칙은 남아 있어야 합니다")
+        for name in self.NAMES:
+            for rule in (f"Read(./{name})", f"Edit(./{name})", f"Bash(*{name})", f"Bash(*{name} *)", f'Bash(*{name}"*)', f"Bash(*{name}'*)"):
+                self.assertIn(rule, deny)
 
-    def test_example_files_and_other_commands_are_allowed(self):
+    def test_bash_rules_hit_filled_files_but_not_examples(self):
+        patterns = [r[5:-1] for r in self.deny() if r.startswith("Bash(") and ".env." in r]
+
+        def denied(command):
+            return any(fnmatch.fnmatchcase(command, p) for p in patterns)
+
+        for command in ("cat .env.secrets", "grep X ./.env.variables", "cp .env.secrets.example .env.secrets", 'cat ".env.secrets"'):
+            self.assertTrue(denied(command), command)
         for command in ("cat .env.secrets.example", "ls"):
-            self.assertIsNone(self.bash(command), command)
-
-    def test_unreadable_input_is_denied(self):
-        for stdin in ("", "not json", json.dumps({"tool_name": "Bash"})):
-            self.assertEqual(self.guard(stdin)["permissionDecision"], "deny", stdin)
+            self.assertFalse(denied(command), command)
 
 
 if __name__ == "__main__":
