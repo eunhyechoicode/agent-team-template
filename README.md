@@ -89,13 +89,13 @@ gh workflow disable coordinator-plan
 
 워크플로가 읽는 시크릿과 변수는 저장소 루트의 `.env.secrets.example`과 `.env.variables.example`에 모두 있습니다. 줄마다 꼭 필요한지, 비었을 때 어떻게 되는지, 어느 단계에서 쓰는지 적었습니다. 값은 로컬 `.env`가 아니라 GitHub 설정에 들어갑니다. 설치 4번에서 `team-key` environment를 만든 뒤 진행합니다.
 
-**1. 복사해서 지금 단계에 필요한 줄만 채웁니다.** 채운 파일은 git에 올라가지 않습니다.
+**1. 복사해서 지금 단계에 필요한 줄만 채웁니다.** 채운 파일은 git에 올라가지 않습니다. 값은 항상 `KEY='값'`처럼 작은따옴표로 감쌉니다. 따옴표가 없거나 큰따옴표면 `gh`가 `$VAR`를 내 셸 환경의 값으로 바꾸고, 따옴표가 없으면 ` #` 뒤를 주석으로 버립니다.
 
 ```bash
 cp .env.secrets.example .env.secrets && cp .env.variables.example .env.variables
 ```
 
-**2. 값이 있는 줄만 등록합니다.** 빈 줄은 건너뛰어 빈 시크릿이나 변수를 만들지 않습니다. 회사 키는 `team-key` environment에, 나머지는 저장소에 넣습니다. bash나 zsh에서 실행합니다.
+**2. 값이 있는 줄만 등록합니다.** 빈 줄은 건너뛰어 빈 시크릿이나 변수를 만들지 않습니다. 회사 키는 `team-key` environment에, 나머지는 저장소에 넣습니다. bash나 zsh에서 실행합니다. 한 명령의 이름을 하나도 채우지 않았으면 `no secrets found in file`(변수는 `no variables found in file`)로 끝납니다. 정상이니 그 명령은 건너뜁니다.
 
 ```bash
 gh secret set --env team-key -f <(grep -E '^(COORD_API_KEY|OPENAI_API_KEY|LAB_CLAUDE_OAUTH_TOKEN)=' .env.secrets | grep -vE "^[A-Za-z_][A-Za-z0-9_]*=[[:space:]]*(\"\"|'')?[[:space:]]*$")
@@ -115,9 +115,15 @@ gh variable set -f <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' .env.variables | grep -v
 gh secret set COORD_APP_KEY < 앱-개인키.pem
 ```
 
-복사, 채우기, 등록은 사람이 자기 터미널에서 합니다. 에이전트에게 맡기지 않습니다. `.claude/settings.json`의 Read, Edit, Bash deny 규칙이 Claude Code가 채운 `.env.secrets`, `.env.variables`를 읽고 쓰는 흔한 방법(`cat`, `grep`, `cp` 등)을 막습니다. `.example` 파일은 막지 않습니다. `sh -c`, `python -c`, 스크립트 안에서 읽는 것은 막지 못합니다. deny 규칙은 경로를 바꾸거나 `sh -c`로 감싼 명령을 못 잡으므로 보안 경계로 믿지 않습니다.
+복사, 채우기, 등록은 사람이 자기 터미널에서 합니다. 에이전트에게 맡기지 않습니다. `.claude/settings.json`의 Read, Edit, Bash deny 규칙이 Claude Code가 채운 `.env.secrets`, `.env.variables`를 읽고 쓰는 흔한 방법(`cat`, `grep`, `cp` 등)을 막습니다. `.example` 파일은 막지 않습니다. glob(`cat .env.sec*`), 스크립트 같은 간접적인 방법은 막지 못하므로 deny 규칙은 보안 경계로 믿지 않습니다. 실제 보호는 등록 뒤 파일을 지우는 것입니다.
 
-**3. 등록이 끝나면 `.env.secrets`를 지웁니다.** 다음 단계에서는 다시 복사해 새로 필요한 줄만 채우고 같은 명령을 돌립니다. 빈 줄은 건너뛰므로 이미 넣은 값은 그대로입니다.
+**3. 등록이 끝나면 채운 파일을 지웁니다.** 값은 이제 GitHub에 있습니다.
+
+```bash
+rm .env.secrets .env.variables
+```
+
+다음 단계에서는 다시 복사해 새로 필요한 줄만 채우고 같은 명령을 돌립니다. 빈 줄은 건너뛰므로 이미 넣은 값은 그대로입니다.
 
 ## 장비 세우기
 
