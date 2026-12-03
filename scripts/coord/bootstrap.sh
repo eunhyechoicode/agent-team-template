@@ -38,12 +38,15 @@ else
 fi
 # 켜 두면 작성자가 코드 오너인 PR을 Actions 봇의 승인만으로 병합할 수 있었습니다. 조직 정책으로 잠겨 있으면 실패할 수 있습니다.
 run gh api --silent -X PUT "repos/{owner}/{repo}/actions/permissions/workflow" -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false || echo "Actions의 PR 승인 권한을 끄지 못했습니다. 설정 화면에서 꺼져 있는지 확인해 주세요." >&2
-# 회사 키와 배포 키는 기본 브랜치에서 도는 잡만 읽게 합니다. 브랜치의 워크플로는 잡이 거부됩니다.
+# 회사 키, 관리 토큰(admin), 배포 키는 기본 브랜치에서 도는 잡만 읽게 합니다. 브랜치의 워크플로는 잡이 거부됩니다.
 main="$(gh api "repos/{owner}/{repo}" --jq .default_branch)"
-for name in team-key staging production release; do
+for name in team-key admin staging production release; do
   run gh api --silent -X PUT "repos/{owner}/{repo}/environments/$name" --input .coord/environment.json
   run gh api --silent -X POST "repos/{owner}/{repo}/environments/$name/deployment-branch-policies" -f name="$main" -f type=branch
 done
+# 공개 저장소는 Actions 정책이 없으면 GitHub가 pull_request_target 워크플로를 막습니다(2026-12-02부터).
+# 처음 한 번은 여기서 만들고, 그 뒤에는 정책 파일이 main에 병합될 때 actions-policy 워크플로가 적용합니다.
+run scripts/coord/apply_policy.sh || echo "Actions 정책을 만들지 못했습니다. 공개 저장소라면 Settings → Actions → Policies에서 .coord/actions-policy.json의 이벤트를 허용해 주세요." >&2
 if [ "$rules" = 0 ]; then
   echo "브랜치 보호 규칙 없이 설치했습니다. GitHub가 병합을 막지 않으므로 병합은 scripts/coord/merge.py로만 합니다."
   exit 0

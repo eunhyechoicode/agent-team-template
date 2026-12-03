@@ -61,7 +61,7 @@ cp coordinator-kit/examples/ci.yml coordinator-kit/examples/after-merge.yml coor
 
 **3. PR로 병합합니다.** 워크플로는 기본 브랜치에 있어야 실행됩니다.
 
-**4. 라벨, environment(키를 두는 곳), 브랜치 보호 규칙, 워크플로 보호 규칙을 만듭니다.** 저장소 관리자 권한이 필요합니다. 먼저 인자 없이 돌려 명령을 확인합니다.
+**4. 라벨, environment(키를 두는 곳), Actions 정책, 브랜치 보호 규칙, 워크플로 보호 규칙을 만듭니다.** 저장소 관리자 권한이 필요합니다. Actions 정책은 `.coord/actions-policy.json`에 적힌 이벤트로만 워크플로가 돌게 합니다. 공개 저장소는 이 정책이 없으면 GitHub가 `pull_request_target`을 막아 리뷰와 분류 워크플로가 돌지 않습니다. 워크플로에 새 이벤트를 쓰면 이 파일에도 넣습니다. 처음 한 번은 `bootstrap.sh`가 만들고, 그 뒤에는 이 파일이 main에 병합될 때 `actions-policy` 워크플로가 `admin` environment의 `COORD_ADMIN_TOKEN`으로 적용합니다. 먼저 인자 없이 돌려 명령을 확인합니다.
 
 ```bash
 scripts/coord/bootstrap.sh
@@ -71,7 +71,7 @@ scripts/coord/bootstrap.sh
 scripts/coord/bootstrap.sh --apply
 ```
 
-브랜치 보호 규칙을 쓸 수 없는 저장소(무료 요금제의 비공개 저장소)에서는 `--no-rules`를 붙입니다. 브랜치 보호 규칙과 auto-merge를 건너뛰고 라벨, 병합 설정, environment만 만듭니다. 이때 병합은 `merge.py`로만 합니다(아래 "규칙 없이 병합하기").
+브랜치 보호 규칙을 쓸 수 없는 저장소(무료 요금제의 비공개 저장소)에서는 `--no-rules`를 붙입니다. 브랜치 보호 규칙과 auto-merge를 건너뛰고 라벨, 병합 설정, environment, Actions 정책만 만듭니다. 이때 병합은 `merge.py`로만 합니다(아래 "규칙 없이 병합하기").
 
 ```bash
 scripts/coord/bootstrap.sh --apply --no-rules
@@ -95,10 +95,14 @@ gh workflow disable coordinator-plan
 cp .env.secrets.example .env.secrets && cp .env.variables.example .env.variables
 ```
 
-**2. 값이 있는 줄만 등록합니다.** 빈 줄은 건너뛰어 빈 시크릿이나 변수를 만들지 않습니다. 회사 키는 `team-key` environment에, 나머지는 저장소에 넣습니다. bash나 zsh에서 실행합니다. 한 명령의 이름을 하나도 채우지 않았으면 `no secrets found in file`(변수는 `no variables found in file`)로 끝납니다. 정상이니 그 명령은 건너뜁니다.
+**2. 값이 있는 줄만 등록합니다.** 빈 줄은 건너뛰어 빈 시크릿이나 변수를 만들지 않습니다. 회사 키는 `team-key` environment에, 정책을 고치는 관리 토큰(`COORD_ADMIN_TOKEN`)은 `admin` environment에, 나머지는 저장소에 넣습니다. bash나 zsh에서 실행합니다. 한 명령의 이름을 하나도 채우지 않았으면 `no secrets found in file`(변수는 `no variables found in file`)로 끝납니다. 정상이니 그 명령은 건너뜁니다.
 
 ```bash
 gh secret set --env team-key -f <(grep -E '^(COORD_API_KEY|OPENAI_API_KEY|LAB_CLAUDE_OAUTH_TOKEN)=' .env.secrets | grep -vE "^[A-Za-z_][A-Za-z0-9_]*=[[:space:]]*(\"\"|'')?[[:space:]]*$")
+```
+
+```bash
+gh secret set --env admin -f <(grep -E '^COORD_ADMIN_TOKEN=' .env.secrets | grep -vE "^[A-Za-z_][A-Za-z0-9_]*=[[:space:]]*(\"\"|'')?[[:space:]]*$")
 ```
 
 ```bash
