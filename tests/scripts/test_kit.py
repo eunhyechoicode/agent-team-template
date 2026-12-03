@@ -1,4 +1,5 @@
 """키트 스크립트를 실제 프로세스로 돌리는 테스트입니다. GitHub는 가짜 서버, Git은 실제 로컬 저장소입니다."""
+import fnmatch
 import json
 import os
 import re
@@ -3005,6 +3006,34 @@ class BootstrapTest(unittest.TestCase):
         done, calls = self.boot("--aply")
         self.assertEqual(done.returncode, 2)
         self.assertEqual(calls, [])
+
+
+class EnvDenyTest(unittest.TestCase):
+    """값을 채운 .env.secrets, .env.variables는 Read, Edit, Bash deny 규칙으로 막고 .example 파일은 둡니다.
+    Bash 규칙은 fnmatch로 흉내 내 확인합니다. Claude Code의 실제 판정(복합 명령 분리 등)을 증명하지는 않습니다."""
+
+    NAMES = (".env.secrets", ".env.variables")
+
+    def deny(self):
+        return json.loads((KIT / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]["deny"]
+
+    def test_deny_rules_exist(self):
+        deny = self.deny()
+        self.assertIn("Bash(gh pr merge:*)", deny, "기존 규칙은 남아 있어야 합니다")
+        for name in self.NAMES:
+            for rule in (f"Read(./{name})", f"Edit(./{name})", f"Bash(*{name})", f"Bash(*{name} *)", f'Bash(*{name}"*)', f"Bash(*{name}'*)"):
+                self.assertIn(rule, deny)
+
+    def test_bash_rules_hit_filled_files_but_not_examples(self):
+        patterns = [r[5:-1] for r in self.deny() if r.startswith("Bash(") and ".env." in r]
+
+        def denied(command):
+            return any(fnmatch.fnmatchcase(command, p) for p in patterns)
+
+        for command in ("cat .env.secrets", "grep X ./.env.variables", "cp .env.secrets.example .env.secrets", 'cat ".env.secrets"'):
+            self.assertTrue(denied(command), command)
+        for command in ("cat .env.secrets.example", "ls"):
+            self.assertFalse(denied(command), command)
 
 
 if __name__ == "__main__":
