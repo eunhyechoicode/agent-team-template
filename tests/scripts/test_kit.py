@@ -1581,6 +1581,37 @@ class LabTest(unittest.TestCase):
         self.assertEqual((code, location), (302, evil_url + "/steal"), "redirect는 그대로 돌려줍니다")
         self.assertEqual(evil, [], "진짜 키가 다른 host로 가지 않습니다")
 
+    @staticmethod
+    def send_bytes(port, head, body=b""):
+        """헤더와 본문을 바이트 그대로 보내고 응답 상태 코드를 돌려줍니다. 본문을 덜 보내도 연결은 열어 둡니다."""
+        import socket
+        with socket.create_connection(("127.0.0.1", port), timeout=3) as conn:
+            conn.sendall(b"POST /v1/messages HTTP/1.1\r\nHost: x\r\nanthropic-version: 2023-06-01\r\n" + head + b"\r\n" + body)
+            return int(conn.makefile("rb").readline().split()[1])
+
+    def test_gateway_checks_token_before_reading_body(self):
+        """토큰이 틀리면 본문을 기다리지 않고 바로 거절합니다. 토큰이 ASCII가 아니어도 거절만 합니다."""
+        seen = []
+        url = self.upstream(b"{}", seen)
+        port = self.serve("gateway.py", "{port}", env={"ANTHROPIC_API_KEY": "real-a", "LAB_GATEWAY_TOKEN": "run-token", "LAB_ANTHROPIC_URL": url})
+        self.assertEqual(self.send_bytes(port, b"x-api-key: wrong\r\nContent-Length: 1000000\r\n", b"{"), 401, "본문 1MB를 기다리지 않습니다")
+        self.assertEqual(self.send_bytes(port, b"x-api-key: wrong\r\nContent-Length: -1\r\n", b"{"), 401)
+        self.assertEqual(self.send_bytes(port, b"x-api-key: run-tok\xe9n\r\nContent-Length: 2\r\n", b"{}"), 401)
+        self.assertEqual(self.send_bytes(port, b"x-api-key: run-token\r\nContent-Length: 2\r\n", b"{}"), 200)
+        self.assertEqual(seen, [("/v1/messages", "real-a", None)])
+
+    def test_gateway_limits_body_size(self):
+        """Content-Length가 숫자가 아니거나 음수면 400, 상한을 넘으면 413입니다. 어느 쪽도 상위 서버로 나가지 않습니다."""
+        seen = []
+        url = self.upstream(b"{}", seen)
+        port = self.serve("gateway.py", "{port}", env={"ANTHROPIC_API_KEY": "real-a", "LAB_GATEWAY_TOKEN": "run-token", "LAB_ANTHROPIC_URL": url, "LAB_GATEWAY_MAX_BODY": "10"})
+        for size in (b"-1", b"abc", b"\xb2"):
+            self.assertEqual(self.send_bytes(port, b"x-api-key: run-token\r\nContent-Length: " + size + b"\r\n", b"{}"), 400, size)
+        self.assertEqual(self.send_bytes(port, b"x-api-key: run-token\r\nContent-Length: 11\r\n", b"{}"), 413, "상한을 넘으면 본문을 읽지 않습니다")
+        self.assertEqual(seen, [])
+        self.assertEqual(self.send_bytes(port, b"x-api-key: run-token\r\nContent-Length: 10\r\n", b'{"a": "b"}'), 200, "상한까지는 받습니다")
+        self.assertEqual(len(seen), 1)
+
 
 class AssignAndReposTest(unittest.TestCase):
     """사람 배정과 여러 저장소를 봅니다."""

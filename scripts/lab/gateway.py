@@ -2,7 +2,8 @@
 """진짜 API 키를 장비 밖에 두는 중계기입니다. VM의 에이전트는 실행마다 새로 만든 토큰만 갖습니다.
 요청을 그대로 넘기고 키만 바꿉니다. 사용법: gateway.py <포트> [묶을 주소]
 환경 변수: ANTHROPIC_API_KEY, OPENAI_API_KEY(진짜 키), LAB_GATEWAY_TOKEN(실행 토큰), LAB_GATEWAY_MAX_REQUESTS(기본 2000),
-LAB_GATEWAY_MAX_TOKENS(기본 5천만, 캐시 포함, 넘으면 다음 요청부터 막음), LAB_GATEWAY_LOG"""
+LAB_GATEWAY_MAX_TOKENS(기본 5천만, 캐시 포함, 넘으면 다음 요청부터 막음), LAB_GATEWAY_MAX_BODY(요청 본문 바이트, 기본 32MiB), LAB_GATEWAY_LOG"""
+import hmac
 import json
 import os
 import re
@@ -78,13 +79,22 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
+        self.close_connection = True  # 읽지 않은 본문이 남아 있을 수 있어 연결을 닫습니다.
 
     def forward(self):
-        size = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(size) if size else None
+        # 본문을 읽기 전에 토큰부터 확인합니다. 토큰이 없는 쪽이 메모리나 연결을 붙잡지 못하게 합니다.
         token = self.headers.get("x-api-key") or (self.headers.get("Authorization") or "").removeprefix("Bearer ")
-        if not os.environ.get("LAB_GATEWAY_TOKEN") or token != os.environ["LAB_GATEWAY_TOKEN"]:
+        expected = os.environ.get("LAB_GATEWAY_TOKEN", "")
+        # 맞은 글자 수와 상관없이 같은 시간이 걸리게 비교합니다. 응답 시간으로 토큰을 알아낼 수 없습니다.
+        if not expected or not hmac.compare_digest(token.encode(), expected.encode()):
             return self.refuse(401, "실행 토큰이 맞지 않습니다")
+        raw_size = self.headers.get("Content-Length") or "0"
+        if not re.fullmatch(r"[0-9]+", raw_size):  # 음수는 "끝날 때까지 읽기"가 되어 연결을 붙잡습니다.
+            return self.refuse(400, "Content-Length가 올바르지 않습니다")
+        size = int(raw_size)
+        if size > limit("LAB_GATEWAY_MAX_BODY", 32 * 1024 * 1024):
+            return self.refuse(413, "요청 본문이 너무 큽니다")
+        body = self.rfile.read(size) if size else None
         with LOCK:
             COUNT[0] += 1
             if COUNT[0] > limit("LAB_GATEWAY_MAX_REQUESTS", 2000):
