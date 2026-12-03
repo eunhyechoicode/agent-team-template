@@ -36,7 +36,7 @@
 | `JIRA_SITE_URL` | `AGENTS.md` | Jira 사이트 주소. 예: `https://your-team.atlassian.net` |
 | `JIRA_PROJECT_KEY` | `AGENTS.md` | Jira 프로젝트 키. 예: `PRJ` |
 
-토큰과 로그인은 어떤 파일에도 넣지 않습니다. Jira는 각자 Atlassian MCP에 자기 계정으로, GitHub는 `gh auth login`으로 로그인합니다. CI의 키는 `gh secret set`으로만 넣습니다. placeholder가 남아 있으면 `bootstrap.sh`가 멈춥니다.
+토큰과 로그인은 어떤 파일에도 넣지 않습니다. Jira는 각자 Atlassian MCP에 자기 계정으로, GitHub는 `gh auth login`으로 로그인합니다. CI의 키는 GitHub 시크릿으로만 넣습니다(아래 "GitHub 시크릿과 변수"). placeholder가 남아 있으면 `bootstrap.sh`가 멈춥니다.
 
 **1. 파일을 저장소 루트에 복사합니다.** 같은 이름의 파일을 덮어쓰므로 `.claude/settings.json`, `.gitattributes`, `.github/pull_request_template.md`가 이미 있으면 내용을 합쳐 넣습니다.
 
@@ -83,11 +83,39 @@ scripts/coord/bootstrap.sh --apply --no-rules
 gh workflow disable coordinator-plan
 ```
 
-**6. Slack 알림을 쓰려면 웹훅을 넣습니다.** 없으면 이슈 댓글로만 알립니다.
+**6. Slack 알림을 쓰려면 `COORD_SLACK_WEBHOOK`을 넣습니다.** 없으면 이슈 댓글로만 알립니다. 넣는 법은 바로 아래에 있습니다.
+
+## GitHub 시크릿과 변수
+
+워크플로가 읽는 시크릿과 변수는 저장소 루트의 `.env.secrets.example`과 `.env.variables.example`에 모두 있습니다. 줄마다 꼭 필요한지, 비었을 때 어떻게 되는지, 어느 단계에서 쓰는지 적었습니다. 값은 로컬 `.env`가 아니라 GitHub 설정에 들어갑니다. 설치 4번에서 `team-key` environment를 만든 뒤 진행합니다.
+
+**1. 복사해서 지금 단계에 필요한 줄만 채웁니다.** 채운 파일은 git에 올라가지 않습니다.
 
 ```bash
-gh secret set COORD_SLACK_WEBHOOK
+cp .env.secrets.example .env.secrets && cp .env.variables.example .env.variables
 ```
+
+**2. 값이 있는 줄만 등록합니다.** 빈 줄은 건너뛰어 빈 시크릿이나 변수를 만들지 않습니다. 회사 키는 `team-key` environment에, 나머지는 저장소에 넣습니다. bash나 zsh에서 실행합니다.
+
+```bash
+gh secret set --env team-key -f <(grep -E '^(COORD_API_KEY|OPENAI_API_KEY|LAB_CLAUDE_OAUTH_TOKEN)=' .env.secrets | grep -vE "^[A-Za-z_][A-Za-z0-9_]*=[[:space:]]*(\"\"|'')?[[:space:]]*$")
+```
+
+```bash
+gh secret set -f <(grep -E '^COORD_SLACK_WEBHOOK=' .env.secrets | grep -vE "^[A-Za-z_][A-Za-z0-9_]*=[[:space:]]*(\"\"|'')?[[:space:]]*$")
+```
+
+```bash
+gh variable set -f <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' .env.variables | grep -vE "^[A-Za-z_][A-Za-z0-9_]*=[[:space:]]*(\"\"|'')?[[:space:]]*$")
+```
+
+`COORD_APP_KEY`는 여러 줄인 PEM 파일이라 따로 넣습니다.
+
+```bash
+gh secret set COORD_APP_KEY < 앱-개인키.pem
+```
+
+**3. 등록이 끝나면 `.env.secrets`를 지웁니다.** 다음 단계에서는 다시 복사해 새로 필요한 줄만 채우고 같은 명령을 돌립니다. 빈 줄은 건너뛰므로 이미 넣은 값은 그대로입니다.
 
 ## 장비 세우기
 
@@ -101,15 +129,7 @@ gh secret set COORD_SLACK_WEBHOOK
 | Mac, Windows GPU | `render-mac`, `render-windows` | 실제 GPU 렌더링 비교, 사용자 VM의 호스트 | 없음 |
 | GitHub-hosted 러너 | GitHub 제공 | 코디네이터, 자동 리뷰, `@claude`, 배포 | main 전용 environment |
 
-**1. 회사 API 키를 main 전용 environment에 넣습니다.** Console에 전용 워크스페이스를 만들고 월 지출 한도를 겁니다. 저장소 시크릿(repository secret)에 넣지 않습니다. 저장소 시크릿은 브랜치의 워크플로에서도 읽히지만, `bootstrap.sh`가 만드는 `team-key`, `staging`, `production`, `release`는 main에서 도는 잡만 읽습니다.
-
-```bash
-gh secret set COORD_API_KEY --env team-key
-```
-
-```bash
-gh secret set OPENAI_API_KEY --env team-key
-```
+**1. 회사 API 키를 main 전용 environment에 넣습니다.** Console에 전용 워크스페이스를 만들고 월 지출 한도를 겁니다. 저장소 시크릿(repository secret)에 넣지 않습니다. 저장소 시크릿은 브랜치의 워크플로에서도 읽히지만, `bootstrap.sh`가 만드는 `team-key`, `staging`, `production`, `release`는 main에서 도는 잡만 읽습니다. `.env.secrets`의 `COORD_API_KEY`와 `OPENAI_API_KEY`를 채워 위 "GitHub 시크릿과 변수"대로 등록합니다.
 
 배포 키와 서명 키는 `staging`, `production`, `release`에 둡니다.
 
@@ -119,9 +139,7 @@ gh secret set OPENAI_API_KEY --env team-key
 ./config.sh --url https://github.com/<조직>/<저장소> --token <등록 토큰> --labels team-server
 ```
 
-```bash
-gh variable set COORD_SERVER_RUNNER --body '["self-hosted","team-server"]'
-```
+`.env.variables`의 `COORD_SERVER_RUNNER`를 채워 등록합니다.
 
 `ci.yml`의 `container:`를 켜면 작업마다 환경이 깨끗해집니다. 컨테이너 안에서도 VM의 Docker를 다룰 수 있으므로 보안 경계는 VM입니다.
 
@@ -131,9 +149,7 @@ gh variable set COORD_SERVER_RUNNER --body '["self-hosted","team-server"]'
 ./config.sh --url https://github.com/<조직>/<저장소> --token <등록 토큰> --labels team-lab
 ```
 
-```bash
-gh variable set COORD_LAB_RUNNER --body '["self-hosted","team-lab"]'
-```
+`.env.variables`의 `COORD_LAB_RUNNER`를 채워 등록합니다.
 
 **4. 가상 사용자 VM을 적습니다.** `lab/machines.toml`에 씁니다. 컨트롤러는 main의 이 파일만 읽습니다. Linux는 `scripts/lab/qemu_vm.sh`가 깨끗한 이미지 위에 오버레이 디스크(변경분만 담는 파일)로 띄우고 지웁니다. 평소 테스트는 Linux로 충분합니다. 이미지에 Node.js, Python, git, 브라우저를 미리 넣어 두면 테스트가 빨라집니다.
 
@@ -153,9 +169,7 @@ VM 하나가 메모리 8GB와 CPU 4개를 쓰고, Mac 한 대에 2개까지 실�
 
 **5. 렌더링 장비를 등록합니다.** Mac과 Windows GPU PC에 같은 방식으로 `render-mac`, `render-windows` 라벨의 러너를 둡니다. Windows에는 Git Bash와 Python이 필요합니다. 호스트의 VM 도구와 다른 OS 사용자로 돌리고 키를 두지 않습니다. 한 OS만 지원하는 동안은 그 장비만 적습니다.
 
-```bash
-gh variable set COORD_RENDER_RUNNERS --body '[{"device":"mac","labels":["self-hosted","render-mac"]},{"device":"windows","labels":["self-hosted","render-windows"]}]'
-```
+`.env.variables`의 `COORD_RENDER_RUNNERS`를 채워 등록합니다.
 
 `scripts/verify/render.sh.example`을 `render.sh`로 바꿔 렌더링 명령을 적습니다. 기준 이미지는 `tests/render/baseline/<장비 이름>/`에 둡니다. 처음에는 기준 이미지가 없어 비교가 실패하고, 결과 이미지가 실행 기록에 남습니다. 내려받아 사람이 확인한 뒤 PR로 올립니다.
 
@@ -456,11 +470,7 @@ Langfuse는 공식 Docker Compose로 팀 서버에 올립니다(4코어, 16GB, 1
 
 **자동으로 일어나는 일.** 선행 티켓이 끝나면 다음 티켓이 작업 시작 가능으로 바뀝니다. 계약 경로가 병합되면 진행 중인 모든 티켓에 `CHANGE:` 댓글이 달립니다. 계약을 바꾸는 PR에는 AI 계약 검사 댓글이 PR마다 한 번 달립니다. 매일 밤 열린 PR을 임시로 병합해 테스트하고, 기능 목록의 누락과 코드 오너가 없는 파일을 이번 주 당번에게 배정한 기록 이슈에 남깁니다. 세션을 열면 내 티켓과 변경 통지가 에이전트에게 전달됩니다. 진행 중 티켓이 60분 멈추거나 사람 리뷰가 24시간 밀리면 알립니다. 평일 아침에 사람이 볼 것을 Slack으로 한 번 모아 보내고, 볼 것이 없으면 보내지 않습니다.
 
-**한도가 부족한 사람**은 저장소 변수에 적습니다. 그 사람에게는 L0만 자동 배정합니다.
-
-```bash
-gh variable set COORD_CAP_LOW --body "dev-b"
-```
+**한도가 부족한 사람**은 `.env.variables`의 `COORD_CAP_LOW`에 적어 등록합니다. 그 사람에게는 L0만 자동 배정합니다.
 
 ## 자동 플래너
 

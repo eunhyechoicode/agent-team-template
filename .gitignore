@@ -3,6 +3,7 @@ __pycache__/
 # Secrets and local settings. Never commit these.
 .env
 .env.*
+!.env.*.example
 *.pem
 *.key
 
