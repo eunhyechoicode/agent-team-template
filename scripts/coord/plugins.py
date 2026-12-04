@@ -4,6 +4,7 @@
 `CI`가 있거나 `COORD_NO_PLUGINS=1`이면 아무것도 하지 않습니다."""
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -15,9 +16,10 @@ ROOT = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path(__file__).resolve().par
 
 def read_json(path):
     try:
-        return json.loads(path.read_text())
+        data = json.loads(path.read_text())
     except (OSError, ValueError):
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def installed():
@@ -27,12 +29,19 @@ def installed():
     return {name for name, entries in plugins.items() if entries} if isinstance(plugins, dict) else set()
 
 
+def valid(pattern, value):
+    """settings 값이 CLI 인자로 넘겨도 되는 형식인지 봅니다. `-`로 시작하면 옵션으로 읽히므로 막습니다."""
+    return isinstance(value, str) and not value.startswith("-") and re.fullmatch(pattern, value) is not None
+
+
 def source(market):
-    """`extraKnownMarketplaces`의 GitHub 출처를 `owner/repo#ref`로 돌려줍니다."""
-    src = market.get("source", {})
-    if src.get("source") != "github" or not src.get("repo"):
+    """`extraKnownMarketplaces`의 GitHub 출처를 `owner/repo#<커밋 SHA>`로 돌려줍니다. 형식이 다르거나 SHA로 고정하지 않았으면 None입니다."""
+    src = market.get("source") if isinstance(market, dict) else None
+    if not isinstance(src, dict) or src.get("source") != "github":
         return None
-    return src["repo"] + (f"#{src['ref']}" if src.get("ref") else "")
+    if not valid(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", src.get("repo")) or not valid(r"[0-9a-f]{40}", src.get("ref")):
+        return None
+    return f"{src['repo']}#{src['ref']}"
 
 
 def claude(*args):
@@ -58,12 +67,16 @@ def main():
         return
     settings = read_json(ROOT / ".claude/settings.json")
     markets = settings.get("extraKnownMarketplaces", {})
-    wanted = [name for name, on in settings.get("enabledPlugins", {}).items() if on]
+    enabled = settings.get("enabledPlugins")
+    wanted = [name for name, on in enabled.items() if on] if isinstance(enabled, dict) else []
     missing = [name for name in wanted if name not in installed()]
     for name in missing:
-        market = markets.get(name.partition("@")[2], {})
+        if not valid(r"[A-Za-z0-9._-]+@[A-Za-z0-9._-]+", name):
+            print(f"[플러그인] {name!r}: 이름이 <이름>@<마켓> 형식이 아니라 건너뜁니다")
+            continue
+        market = markets.get(name.partition("@")[2]) if isinstance(markets, dict) else None
         if not source(market):
-            print(f"[플러그인] {name}: settings.json의 extraKnownMarketplaces에 GitHub 출처가 없어 설치하지 못했습니다")
+            print(f"[플러그인] {name}: extraKnownMarketplaces에 커밋 SHA로 고정한 GitHub 출처가 없어 건너뜁니다")
             continue
         try:
             install(name, market)
