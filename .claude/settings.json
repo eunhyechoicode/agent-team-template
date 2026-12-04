@@ -11,7 +11,7 @@
   "hooks": {
     "SessionStart": [
       {"hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/coord/notice.py session", "timeout": 20}]},
-      {"hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/coord/plugins.py", "timeout": 120}]}
+      {"matcher": "startup", "hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/coord/plugins.py", "timeout": 120}]}
     ],
     "PreToolUse": [
       {"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/coord/notice.py pretool", "timeout": 15}]}
