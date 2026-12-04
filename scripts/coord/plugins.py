@@ -2,6 +2,7 @@
 """`.claude/settings.json`의 `enabledPlugins` 중 설치되지 않은 플러그인을 설치하는 SessionStart 훅입니다.
 저장소의 `enabledPlugins`만으로는 설치되지 않아 이 훅이 대신 `claude plugin install`을 부릅니다.
 `CI`가 있거나 `COORD_NO_PLUGINS=1`이면 아무것도 하지 않습니다."""
+import fcntl
 import json
 import os
 import re
@@ -35,11 +36,12 @@ def common_dir(path):
 
 
 def installed():
-    """이 저장소에서 로드되는 플러그인 이름입니다. user 범위이거나, projectPath가 이 저장소(다른 worktree 포함)인 설치만 셉니다."""
+    """이 저장소에서 로드되는 플러그인 이름입니다. user 범위이거나, projectPath가 이 저장소(다른 worktree 포함)인 설치만 셉니다.
+    git 저장소가 아니면 projectPath가 ROOT와 같은 설치만 셉니다."""
     plugins = read_json(HOME / "plugins/installed_plugins.json").get("plugins")
     if not isinstance(plugins, dict):
         return set()
-    here, seen, names = common_dir(ROOT), {}, set()
+    here, root, seen, names = common_dir(ROOT), ROOT.resolve(), {}, set()
     for name, entries in plugins.items():
         for entry in entries if isinstance(entries, list) else []:
             if not isinstance(entry, dict):
@@ -50,21 +52,21 @@ def installed():
             elif isinstance(path, str) and Path(path).is_dir():
                 if path not in seen:
                     seen[path] = common_dir(path)
-                if here and seen[path] == here:
+                if (seen[path] == here) if here else Path(path).resolve() == root:
                     names.add(name)
     return names
 
 
 def enabled():
-    """켜진 플러그인 이름입니다. 저장소 settings.json의 목록에서 user 설정이나 settings.local.json이 false로 끈 것은 뺍니다."""
+    """켜진 플러그인 이름입니다. 저장소 settings.json의 목록에서 settings.local.json이 false로 끈 것은 뺍니다.
+    user 설정은 project 설정보다 우선순위가 낮아 Claude Code도 끄지 않으므로 보지 않습니다."""
     project = read_json(ROOT / ".claude/settings.json").get("enabledPlugins")
     if not isinstance(project, dict):
         return []
     on = {name: bool(value) for name, value in project.items()}
-    for path in (HOME / "settings.json", ROOT / ".claude/settings.local.json"):  # 뒤에 읽는 쪽이 우선입니다
-        local = read_json(path).get("enabledPlugins")
-        if isinstance(local, dict):
-            on.update({name: bool(value) for name, value in local.items() if name in on})
+    local = read_json(ROOT / ".claude/settings.local.json").get("enabledPlugins")
+    if isinstance(local, dict):
+        on.update({name: bool(value) for name, value in local.items() if name in on})
     return [name for name, value in on.items() if value]
 
 
@@ -104,9 +106,35 @@ def install(name, market):
             settings.write_bytes(before)
 
 
+def locked():
+    """설치 잠금을 잡습니다. 동시에 시작한 세션이 서로의 settings.json 복사본으로 되돌리지 않게 합니다. 제한 시간 안에 못 잡으면 None입니다."""
+    (HOME / "plugins").mkdir(parents=True, exist_ok=True)
+    lock = open(HOME / "plugins/coord-install.lock", "w")
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return lock
+        except BlockingIOError:
+            if DEADLINE - time.monotonic() < 10:
+                lock.close()
+                return None
+            time.sleep(0.5)
+
+
 def main():
     if os.environ.get("CI") or os.environ.get("COORD_NO_PLUGINS") == "1":
         return
+    if not [name for name in enabled() if name not in installed()]:
+        return
+    lock = locked()
+    if lock is None:
+        print("[플러그인] 다른 세션이 설치 중이라 건너뜁니다. 다음 세션에서 다시 확인합니다")
+        return
+    with lock:
+        run()
+
+
+def run():
     markets = read_json(ROOT / ".claude/settings.json").get("extraKnownMarketplaces", {})
     have = installed()
     missing = [name for name in enabled() if name not in have]
