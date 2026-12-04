@@ -131,6 +131,7 @@ def agent_env(job, tools):
     name = job["agent"]["name"]
     mode = model["mode"]
     if name == "claude":
+        env["COORD_NO_PLUGINS"] = "1"  # 저장소의 플러그인 설치 훅이 가상 사용자 세션에서 돌지 않게 합니다.
         if mode != "subscription":
             env["CLAUDE_CONFIG_DIR"] = str(tools / "claude-home")
             env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
