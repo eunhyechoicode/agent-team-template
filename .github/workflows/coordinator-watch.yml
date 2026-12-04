@@ -30,10 +30,12 @@ jobs:
           private-key: ${{ secrets.COORD_APP_KEY }}
           owner: ${{ github.repository_owner }}
       # 일일 요약은 첫 감시(09:07)보다 먼저 돌므로, 밤사이 상한을 넘은 PR에 라벨을 붙인 뒤 모읍니다.
+      # 수동 요약은 Slack 확인용이라 감시를 돌리지 않습니다. 근무 시간 밖에 라벨과 댓글이 달리지 않게 합니다.
       - run: |
-          if [ "$MODE" = --digest ]; then python3 scripts/coord/watch.py; fi
+          if [ "$MODE" = --digest ] && [ "$EVENT" = schedule ]; then python3 scripts/coord/watch.py; fi
           python3 scripts/coord/watch.py $MODE
         env:
+          EVENT: ${{ github.event_name }}
           MODE: ${{ (inputs.mode == 'report' || github.event.schedule == '45 23 * * 0') && '--report' || ((inputs.mode == 'digest' || github.event.schedule == '40 23 * * 0-4') && '--digest' || '') }}
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           SLACK_WEBHOOK_URL: ${{ secrets.COORD_SLACK_WEBHOOK }}
