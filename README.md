@@ -486,8 +486,10 @@ Langfuse는 공식 Docker Compose로 팀 서버에 올립니다(4코어, 16GB, 1
 | 팀리더 | 요구가 생기면 (`assign_by = ai`) | 부모 이슈를 쓰고 `scripts/coord/plan_local.sh <번호>`. 계획을 보고 `y` |
 | 승인자 | 자동 배정 밖의 티켓 (`assign_by = ai`) | 티켓에 `/approve` 또는 `/approve @로그인`. 승인자는 `[team] approvers`이고 없으면 팀리더만 됩니다 |
 | 승인자 | 거절·인계된 티켓 | 티켓에 `/assign @로그인` |
-| 개발자 | 저장소를 처음 열 때 | Claude Code의 폴더 신뢰 질문에 수락합니다. pstack 플러그인 설치가 안내됩니다 |
-| 개발자 | pstack 설치 안내가 없을 때 | `claude plugin install pstack@cursor-plugins --scope project` |
+| 개발자 | 저장소를 처음 열 때 | Claude Code의 폴더 신뢰 질문에 수락합니다. 첫 세션의 SessionStart 훅(`scripts/coord/plugins.py`)이 `.claude/settings.json`의 `enabledPlugins`에 있는 플러그인(지금은 pstack)을 설치합니다. 새 세션부터 쓸 수 있습니다 |
+| 개발자 | 플러그인이 설치되지 않았을 때 | `claude plugin install <이름>@<마켓> --scope project`. pstack은 `claude plugin install pstack@cursor-plugins --scope project` |
+| 개발자 | poteto-mode가 필요할 때 | 세션에서 `/pstack:poteto-mode`로 켭니다. 자동으로 켜지지 않습니다 |
+| 팀리더 | 플러그인을 추가할 때 | `.claude/settings.json`에 두 줄을 넣습니다. `extraKnownMarketplaces`에 `"<마켓>": {"source": {"source": "github", "repo": "<owner/repo>", "ref": "<커밋 SHA>"}}`, `enabledPlugins`에 `"<이름>@<마켓>": true`. 이미 있는 마켓이면 `enabledPlugins` 한 줄입니다. 모든 팀원 컴퓨터에 외부 코드를 설치하므로 리드가 승인합니다 |
 | 개발자 | 작업 시작 | `python3 scripts/coord/pickup.py <번호>` 후 안내대로 `cd`, `claude` |
 | 개발자 | 맡을 수 없으면 | 티켓에 `/reject 사유 한 줄` |
 | 개발자·에이전트 | 결정이 필요하면 | 티켓에 `QUESTION: 내용`. 답을 받으면 `/resume` |
