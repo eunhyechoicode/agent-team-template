@@ -87,7 +87,7 @@ def poteto_mode():
         roots = []
     skills = [r / "skills/poteto-mode/SKILL.md" for r in roots if (r / "skills/poteto-mode/SKILL.md").is_file()]
     if not skills:  # 설치 기록이 없으면 캐시에서 가장 최근에 받은 것을 씁니다
-        skills = sorted(plugins.glob("cache/*/pstack/*/skills/poteto-mode/SKILL.md"), key=lambda p: (p.stat().st_mtime, str(p)), reverse=True)
+        skills = sorted(plugins.glob("cache/cursor-plugins/pstack/*/skills/poteto-mode/SKILL.md"), key=lambda p: (p.stat().st_mtime, str(p)), reverse=True)
     if not skills:
         return ""
     skill = skills[0]
