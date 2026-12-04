@@ -52,7 +52,7 @@ def review(operation, args):
         if text is None:
             text = (args.get("additional_fields") or {}).get("description")
     elif operation == "editJiraIssue":
-        fields = args.get("fields") or {}
+        fields = {**(args.get("additional_fields") or {}), **(args.get("fields") or {})}
         if "description" not in fields:
             return None
         kind, text = fields.get("issuetype"), fields["description"]
