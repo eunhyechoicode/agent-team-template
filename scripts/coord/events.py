@@ -9,7 +9,7 @@ import urllib.error
 
 sys.dont_write_bytecode = True  # checkout에 __pycache__를 남기지 않습니다
 
-from coordlib import ACTIVE, ROOT, TICKET_LINK, GitHub, assignee, csv, git, git_ok, labels, linked_ticket, load_config, load_owner_rules, matches, meta, notify, owners_of, signatures, status, ticket_board
+from coordlib import ACTIVE, ROOT, TICKET_LINK, GitHub, assignee, csv, git, git_ok, jira_key, labels, linked_ticket, load_config, load_owner_rules, matches, meta, notify, owners_of, signatures, status, ticket_board
 
 GUARD_OK = "guard-ok"
 TESTS = "tests/**, test/**, **/test_*, **/*_test.*, **/*.test.*, **/*.spec.*"
@@ -236,8 +236,8 @@ def on_pull_request(gh, cfg, event):
 def pr_gate(gh, cfg, event):
     pr = event["pull_request"]
     number = linked_ticket(pr)
-    if not number and "no-ticket" not in labels(pr):
-        print("PR 본문의 `Closes #번호` 또는 브랜치 이름의 번호로 티켓을 연결하세요. 티켓이 필요 없으면 `no-ticket` 라벨을 붙입니다.")
+    if not number and not jira_key(pr, cfg) and "no-ticket" not in labels(pr):
+        print("PR 본문의 `Closes #번호`, 브랜치 이름의 번호, 또는 브랜치 이름이나 PR 제목의 Jira 티켓 키로 티켓을 연결하세요. 티켓이 필요 없으면 `no-ticket` 라벨을 붙입니다.")
         return 1
     ticket = coordinator_ticket(ticket_board(gh, cfg), number) if number else None
     problems = guard_problems(gh, cfg, pr, ticket)

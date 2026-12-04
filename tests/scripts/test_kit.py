@@ -805,6 +805,17 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("경고만", out)
 
+    def test_jira_key_links_the_pull(self):
+        pr = self.pull(["src/a2.py"])
+        code, out = self.gate(pr)
+        self.assertEqual(code, 1, "티켓이 없으면 막습니다\n" + out)
+        self.config.write_text(self.config.read_text(encoding="utf-8") + "[jira]\nproject = KAN\n", encoding="utf-8")
+        self.assertEqual(self.gate(pr)[0], 1, "키가 없으면 그대로 막습니다")
+        pr["title"] = "KAN-12 변경"
+        self.assertEqual(self.gate(pr), (0, ""))
+        pr["title"], pr["head"]["ref"] = "변경", "KAN-12-gate"
+        self.assertEqual(self.gate(pr)[0], 0)
+
     def test_no_ticket_cannot_touch_hot_module(self):
         code, out = self.gate(self.pull(["src/core/x.py"], labels=["no-ticket"]))
         self.assertEqual(code, 1)
@@ -1680,6 +1691,17 @@ class AssignAndReposTest(unittest.TestCase):
         self.assertEqual(linked_ticket({"body": "Closes org/home#12", "head": {"ref": "x"}}), 12)
         self.assertEqual(linked_ticket({"body": "Closes #7", "head": {"ref": "x"}}), 7)
         self.assertEqual(linked_ticket({"body": "", "head": {"ref": "15-x"}}), 15)
+
+    def test_jira_key_from_branch_or_title(self):
+        from coordlib import jira_key
+        cfg = load_config(self.dir / "none.ini")
+        cfg.read_string("[jira]\nproject = KAN\n")
+        self.assertEqual(jira_key({"title": "", "head": {"ref": "KAN-12-pr-gate"}}, cfg), "KAN-12")
+        self.assertEqual(jira_key({"title": "feat: gate (KAN-41)", "head": {"ref": "x"}}, cfg), "KAN-41")
+        self.assertIsNone(jira_key({"title": "OKAN-12", "head": {"ref": "KAN-0-x"}}, cfg), "다른 키나 0번은 티켓이 아닙니다")
+        self.assertIsNone(jira_key({"title": "ABC-3", "head": {"ref": "KAN-x"}}, cfg))
+        cfg.set("jira", "project", "")
+        self.assertIsNone(jira_key({"title": "KAN-12", "head": {"ref": "KAN-12-x"}}, cfg), "프로젝트 키가 없으면 보지 않습니다")
 
     def test_code_repo_updates_home_tickets(self):
         self.use(project="[project]\nhome = o/home\nrepos = o/web\n")
