@@ -21,7 +21,7 @@ def read_json(path):
 
 
 def installed():
-    """설치 기록에 있는 플러그인 이름입니다. worktree마다 다시 설치하지 않도록 경로가 아니라 이름으로 봅니다."""
+    """설치 기록에 있는 플러그인 이름입니다. CLI는 설치를 경로별로 기록하지만 project 범위 플러그인은 같은 저장소의 worktree에서도 로드되므로 이름으로 봅니다."""
     home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     plugins = read_json(home / "plugins/installed_plugins.json").get("plugins")
     return {name for name, entries in plugins.items() if entries} if isinstance(plugins, dict) else set()
@@ -67,7 +67,7 @@ def main():
             continue
         try:
             install(name, market)
-            print(f"[플러그인] {name} 설치를 마쳤습니다. 새 세션부터 쓸 수 있습니다")
+            print(f"[플러그인] {name} 설치를 마쳤습니다. `/reload-plugins`를 실행하거나 새 세션을 열면 쓸 수 있습니다")
         except (OSError, RuntimeError, subprocess.SubprocessError) as e:
             print(f"[플러그인] {name} 설치 실패: {e}. 직접 설치: claude plugin install {name} --scope project")
 
