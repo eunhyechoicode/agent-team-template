@@ -504,6 +504,7 @@ Langfuse는 공식 Docker Compose로 팀 서버에 올립니다(4코어, 16GB, 1
 | 승인자 | PR 검사가 티켓 밖 계약 파일로 막았을 때 | 꼭 필요한 변경인지 보고, 맞으면 PR에 `guard-ok` 라벨을 붙입니다 |
 | 개발자 | PR에 "계약 검사" 댓글 | 모순과 겹침을 계약의 코드 오너와 하나로 정한 뒤 병합합니다 |
 | 개발자 | PR에 "임시 병합 테스트" 댓글 | 상대 PR의 작성자와 어느 쪽 계약이 맞는지 정하고, 나중에 병합되는 쪽이 rebase합니다 |
+| 누구나 | Slack 알림이 오는지 바로 볼 때 | `gh workflow run coordinator-watch.yml -f mode=digest`. 사람이 볼 것이 없으면 보내지 않습니다 |
 | 누구나 | 가상 사용자 테스트를 골라 돌릴 때 | `gh workflow run lab -f scenario=이름 -f agent=codex -f machine=linux -f ref=브랜치` |
 | 사람 | 운영 배포 | `gh workflow run deploy-prod --ref main` |
 | 사람 | 출시 | 태그를 올리고 결과를 본 뒤 `gh workflow run release -f publish=true --ref v1.2.3` |
