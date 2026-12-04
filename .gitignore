@@ -6,6 +6,7 @@ __pycache__/
 !.env.*.example
 *.pem
 *.key
+.claude/settings.local.json
 
 # Run outputs that can hold logs, tokens, or customer data
 lab-out/
