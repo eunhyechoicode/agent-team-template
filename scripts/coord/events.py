@@ -236,7 +236,7 @@ def on_pull_request(gh, cfg, event):
 def pr_gate(gh, cfg, event):
     pr = event["pull_request"]
     number = linked_ticket(pr)
-    if not number and not jira_key(pr, cfg) and "no-ticket" not in labels(pr):
+    if not number and not jira_key(pr) and "no-ticket" not in labels(pr):
         print("PR 본문의 `Closes #번호`, 브랜치 이름의 번호, 또는 브랜치 이름이나 PR 제목의 Jira 티켓 키로 티켓을 연결하세요. 티켓이 필요 없으면 `no-ticket` 라벨을 붙입니다.")
         return 1
     ticket = coordinator_ticket(ticket_board(gh, cfg), number) if number else None

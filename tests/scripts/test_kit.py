@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -784,10 +785,10 @@ class GuardTest(unittest.TestCase):
         self.gh.files[number] = [{"filename": f, "status": "added"} for f in changed]
         return pr
 
-    def gate(self, pr):
+    def gate(self, pr, env=None):
         path = self.dir / "event.json"
         path.write_text(json.dumps({"action": "synchronize", "pull_request": pr}), encoding="utf-8")
-        result = subprocess.run([sys.executable, str(self.repo / "scripts/coord/events.py"), "--pr-gate"], cwd=self.repo, env={**self.env, "GITHUB_EVENT_NAME": "pull_request_target", "GITHUB_EVENT_PATH": str(path)}, capture_output=True, text=True)
+        result = subprocess.run([sys.executable, str(self.repo / "scripts/coord/events.py"), "--pr-gate"], cwd=self.repo, env={**self.env, "GITHUB_EVENT_NAME": "pull_request_target", "GITHUB_EVENT_PATH": str(path), **(env or {})}, capture_output=True, text=True)
         return result.returncode, result.stdout + result.stderr
 
     def test_declared_files_pass(self):
@@ -809,12 +810,13 @@ class GuardTest(unittest.TestCase):
         pr = self.pull(["src/a2.py"])
         code, out = self.gate(pr)
         self.assertEqual(code, 1, "티켓이 없으면 막습니다\n" + out)
-        self.config.write_text(self.config.read_text(encoding="utf-8") + "[jira]\nproject = KAN\n", encoding="utf-8")
-        self.assertEqual(self.gate(pr)[0], 1, "키가 없으면 그대로 막습니다")
-        pr["title"] = "KAN-12 변경"
-        self.assertEqual(self.gate(pr), (0, ""))
-        pr["title"], pr["head"]["ref"] = "변경", "KAN-12-gate"
-        self.assertEqual(self.gate(pr)[0], 0)
+        jira = {"JIRA_PROJECT_KEY": "PRJ"}
+        self.assertEqual(self.gate(pr, jira)[0], 1, "키가 없으면 그대로 막습니다")
+        pr["title"] = "PRJ-12 변경"
+        self.assertEqual(self.gate(pr, jira), (0, ""))
+        self.assertEqual(self.gate(pr, {"JIRA_PROJECT_KEY": ""})[0], 1, "프로젝트 키가 비면 보지 않습니다")
+        pr["title"], pr["head"]["ref"] = "변경", "PRJ-12-gate"
+        self.assertEqual(self.gate(pr, jira)[0], 0)
 
     def test_no_ticket_cannot_touch_hot_module(self):
         code, out = self.gate(self.pull(["src/core/x.py"], labels=["no-ticket"]))
@@ -1694,14 +1696,13 @@ class AssignAndReposTest(unittest.TestCase):
 
     def test_jira_key_from_branch_or_title(self):
         from coordlib import jira_key
-        cfg = load_config(self.dir / "none.ini")
-        cfg.read_string("[jira]\nproject = KAN\n")
-        self.assertEqual(jira_key({"title": "", "head": {"ref": "KAN-12-pr-gate"}}, cfg), "KAN-12")
-        self.assertEqual(jira_key({"title": "feat: gate (KAN-41)", "head": {"ref": "x"}}, cfg), "KAN-41")
-        self.assertIsNone(jira_key({"title": "OKAN-12", "head": {"ref": "KAN-0-x"}}, cfg), "다른 키나 0번은 티켓이 아닙니다")
-        self.assertIsNone(jira_key({"title": "ABC-3", "head": {"ref": "KAN-x"}}, cfg))
-        cfg.set("jira", "project", "")
-        self.assertIsNone(jira_key({"title": "KAN-12", "head": {"ref": "KAN-12-x"}}, cfg), "프로젝트 키가 없으면 보지 않습니다")
+        with mock.patch.dict(os.environ, {"JIRA_PROJECT_KEY": "PRJ"}):
+            self.assertEqual(jira_key({"title": "", "head": {"ref": "PRJ-12-pr-gate"}}), "PRJ-12")
+            self.assertEqual(jira_key({"title": "feat: gate (PRJ-41)", "head": {"ref": "x"}}), "PRJ-41")
+            self.assertIsNone(jira_key({"title": "OPRJ-12", "head": {"ref": "PRJ-0-x"}}), "다른 키나 0번은 티켓이 아닙니다")
+            self.assertIsNone(jira_key({"title": "ABC-3", "head": {"ref": "PRJ-x"}}))
+        with mock.patch.dict(os.environ, {"JIRA_PROJECT_KEY": ""}):
+            self.assertIsNone(jira_key({"title": "PRJ-12", "head": {"ref": "PRJ-12-x"}}), "프로젝트 키가 없으면 보지 않습니다")
 
     def test_code_repo_updates_home_tickets(self):
         self.use(project="[project]\nhome = o/home\nrepos = o/web\n")
@@ -2952,6 +2953,7 @@ class WorkflowTest(unittest.TestCase):
     def test_pr_gate_reads_only(self):
         job = self.jobs("coordinator-events.yml")["pr-gate"]
         self.assertIn("GH_TOKEN", job)
+        self.assertIn("JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}", job)
         self.assertNotRegex(job, r": write\b")
 
     def test_triage_runs_from_main_without_model(self):
