@@ -6,6 +6,11 @@ on:
     - cron: "40 23 * * 0-4"  # 일일 요약: 평일 08:40 KST
     - cron: "45 23 * * 0"  # 주간 지표: 월 08:45 KST
   workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [watch, digest, report]
+        default: watch
 jobs:
   watch:
     runs-on: ubuntu-latest
@@ -29,6 +34,6 @@ jobs:
           if [ "$MODE" = --digest ]; then python3 scripts/coord/watch.py; fi
           python3 scripts/coord/watch.py $MODE
         env:
-          MODE: ${{ github.event.schedule == '45 23 * * 0' && '--report' || (github.event.schedule == '40 23 * * 0-4' && '--digest' || '') }}
+          MODE: ${{ (inputs.mode == 'report' || github.event.schedule == '45 23 * * 0') && '--report' || ((inputs.mode == 'digest' || github.event.schedule == '40 23 * * 0-4') && '--digest' || '') }}
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           SLACK_WEBHOOK_URL: ${{ secrets.COORD_SLACK_WEBHOOK }}
