@@ -5,7 +5,6 @@
 - GitHub 이슈는 쓰지 않습니다.
 - 티켓은 Jira 상태를 하나만 가집니다.
 - `사람 확인`은 GitHub PR 라벨입니다. Jira에서는 PR에 연결된 티켓에 `human-review` 라벨로 표현합니다. 티켓의 상태는 `In Review` 그대로입니다.
-- 질문은 Jira 댓글 첫머리에 `QUESTION:`으로 남깁니다. 질문 상태는 만들지 않습니다.
 - 담당자는 assignee, 상위 티켓은 parent, 선행 티켓은 `is blocked by` 링크로 둡니다. 위험 등급은 커스텀 필드로 만듭니다.
 - CI는 Jira를 전용 서비스 계정으로 부릅니다.
 
