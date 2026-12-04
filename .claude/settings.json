@@ -14,7 +14,8 @@
       {"matcher": "startup", "hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/coord/plugins.py", "timeout": 120}]}
     ],
     "PreToolUse": [
-      {"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/coord/notice.py pretool", "timeout": 15}]}
+      {"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/coord/notice.py pretool", "timeout": 15}]},
+      {"matcher": "mcp__.*__(createJiraIssue|editJiraIssue|executeWrite)", "hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/coord/jira_ticket.py || { [ $? -eq 2 ] || echo '[Jira 티켓] 훅을 실행하지 못해 막았습니다. python3가 .tool-versions의 버전으로 설치돼 있는지 확인하세요.' >&2; exit 2; }", "timeout": 15}]}
     ],
     "Stop": [
       {"hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/coord/notice.py stop", "timeout": 20}]}
