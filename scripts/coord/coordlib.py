@@ -131,6 +131,16 @@ def linked_ticket(pr):
     return int(found.group(1)) if found else None
 
 
+def jira_key(pr):
+    """브랜치 이름이나 PR 제목의 Jira 티켓 키(예: PRJ-12)입니다. 프로젝트 키는 저장소 변수 JIRA_PROJECT_KEY에서 읽고, 비어 있으면 찾지 않습니다."""
+    project = os.environ.get("JIRA_PROJECT_KEY", "").strip()
+    if not project:
+        return None
+    key = re.compile(rf"(?<![A-Za-z0-9]){re.escape(project)}-[1-9]\d*(?!\d)")
+    found = key.search(pr["head"]["ref"]) or key.search(pr.get("title") or "")
+    return found.group(0) if found else None
+
+
 def signatures(patch):
     lines = [x[:120] for x in (patch or "").splitlines() if SIGNATURE.match(x)]
     return lines[:10]

@@ -57,3 +57,4 @@ jobs:
       - run: python3 scripts/coord/events.py --pr-gate
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
