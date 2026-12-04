@@ -12,6 +12,7 @@
 - 사이트는 `JIRA_SITE_URL`, 프로젝트는 `JIRA_PROJECT_KEY`입니다. 티켓은 이 사이트의 이 프로젝트에만 만듭니다. 로그인한 계정에 다른 사이트나 프로젝트가 보여도 쓰지 않습니다.
 - Atlassian MCP는 각자 자기 계정으로 로그인합니다. 토큰을 파일이나 `.env`에 적거나 다른 사람과 나눠 쓰지 않습니다.
 - 브랜치 이름과 PR 제목에 티켓 키(예: `JIRA_PROJECT_KEY-41`)를 넣습니다. GitHub for Atlassian 앱이 이 키로 PR을 티켓에 붙입니다.
+- Jira는 `.mcp.json`의 Atlassian 공식 MCP v2로만 다룹니다. 다른 버전(v1)의 Atlassian 연결은 각자 `/mcp`에서 끕니다.
 
 ## 코드 오너와 계약
 - 계약 파일(`.coord/config.ini`의 `[contract]` 경로, `lab/contracts/`)과 `[hot_modules]` 묶음은 티켓의 예상 파일에 있을 때만 고칩니다. 필요하면 고치지 말고 `QUESTION:`으로 묻습니다. PR 검사가 막습니다.
