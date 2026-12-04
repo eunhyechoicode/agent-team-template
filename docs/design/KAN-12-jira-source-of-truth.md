@@ -7,16 +7,46 @@
 - Jira가 티켓의 기준입니다. 티켓의 내용, 상태, 담당자, 댓글은 Jira에 있습니다.
 - GitHub 이슈는 쓰지 않습니다. GitHub 이슈 방식은 계속 지원하지 않고, 이전이 끝나면 지웁니다.
 - PR은 브랜치 이름이나 PR 제목의 티켓 키(`KAN-12`)로 티켓에 연결합니다. `Closes #번호`와 숫자로 시작하는 브랜치 이름은 쓰지 않습니다.
-- GitHub에는 PR만 남습니다. PR에 붙는 라벨과 댓글(`사람 확인`, `review-nudged`, `no-ticket`, `guard-ok` 등)은 이 문서의 범위가 아닙니다.
+- GitHub에는 PR만 남습니다. PR에 붙는 라벨(`사람 확인`, `guard-ok`, `no-ticket`, `review-again` 등)은 GitHub에 그대로 둡니다.
+- CI는 Jira를 전용 서비스 계정으로 부릅니다. 토큰은 main 전용 GitHub environment의 시크릿에 둡니다.
+
+### 티켓 상태
+티켓은 Jira 상태를 하나만 가집니다. 상태는 이름이 아니라 ID로 식별하고, 대응표는 `.coord/config.ini`에 둡니다. 이름은 바뀔 수 있고 `In Progress`처럼 사이트 공용 상태는 프로젝트마다 ID가 다르기 때문입니다.
+
+| 상태 | KAN ID | 들어가는 계기 | 옮기는 주체 |
+|---|---|---|---|
+| `To Do` | `10000` | 사람이 티켓 초안을 골라 올림 | 사람 |
+| `In Progress` | `3` | 담당자가 맡고 티켓 키가 든 브랜치가 생김 | Jira 자동화(KAN-9) |
+| `In Review` | `10001` | PR이 열림 | Jira 자동화(KAN-9) |
+| `Done` | `10002` | PR이 병합됨 | Jira 자동화(KAN-9) |
+| `Question` | 새로 만듦 | `QUESTION:` 댓글. 담당자를 답할 사람으로 바꿈 | 정할 것 2 |
+
+KAN 상태 ID는 2026-12-04에 `listJiraStatuses`(프로젝트 KAN)로 읽은 값입니다.
+
+GitHub 이슈의 `status:*` 라벨 8개는 상태로 옮기지 않습니다. 이 라벨들은 단계, 담당자 유무, 선행 관계를 한 칸에 섞어 담았습니다. Jira에서는 각각 상태, 담당자, `is blocked by` 링크에 둡니다. `blocked`는 끝나지 않은 선행 링크에서 계산하고, `lead-approval`과 `rejected`는 담당자가 비어 있는 `To Do`입니다.
+
+### 사람 확인
+- 병합 여부의 기준은 PR의 `사람 확인` 라벨입니다. triage와 병합 스크립트는 지금처럼 PR 라벨을 봅니다.
+- triage는 PR 라벨을 붙이거나 뗄 때 그 PR에 연결된 Jira 티켓에 `human-review` 라벨을 같이 붙이거나 뗍니다. triage는 `labeled`, `unlabeled` 이벤트에도 돌므로(`triage.yml:9`) 이때 맞춥니다.
+- 티켓에 PR이 여러 개면, 하나라도 `사람 확인`이면 `human-review`를 붙입니다.
+- 티켓은 `In Review` 상태에 그대로 있습니다. "사람 확인이 4건이면 새 작업을 시작하지 않는다"는 JQL `labels = human-review`의 개수로 셉니다.
+- 두 HTML 문서는 보드에 "사람 확인" 열을 두라고 합니다. 이 결정으로 열 대신 Jira 라벨을 씁니다. 두 문서의 열 목록을 고칩니다.
 
 ## 정할 것
 아래가 정해지기 전에는 구현하지 않습니다.
 
-1. **티켓 정보를 둘 Jira 필드.** 지금은 GitHub 이슈 본문의 `<!-- coord:{json} -->`(`coordlib.py:20`, `meta()` `:112`)와 라벨에 있습니다. 읽는 값은 `paths`(예상 파일), `depends_on`, `parent`, `owner`, `repo`, 위험 등급(`L0`~`L3` 라벨), 경로(`route:*` 라벨)입니다.
-2. **상태를 바꾸는 주체.** 코디네이터는 상태 8개(`status:lead-approval`, `blocked`, `ready`, `in-progress`, `in-review`, `rejected`, `question`, `handoff`)를 씁니다. KAN 보드의 상태는 To Do, In Progress, In Review, Done 4개입니다. KAN-9는 브랜치, PR, 병합으로 상태를 바꾸는 Jira 자동화를 다룹니다. 코디네이터가 직접 바꿀지, Jira 자동화에 맡길지 정합니다.
-3. **CI가 Jira를 부를 계정과 토큰.** README는 사람마다 자기 계정으로 Atlassian MCP에 로그인하고 토큰을 파일에 두지 않는다고 정합니다. CI용 계정, 토큰을 둘 environment, 권한 범위를 정합니다.
-4. **사람 명령의 통로.** `/approve`, `/assign`, `/reject`, `/resume`, `QUESTION:`, `HANDOFF:`는 지금 GitHub 이슈 댓글로 `issue_comment` 이벤트를 받아 바로 처리합니다(`events.py:44`, `coordinator-events.yml:7`). Jira 댓글은 GitHub Actions를 직접 깨우지 못합니다. Jira 자동화가 GitHub로 신호를 보낼지, 예약 실행이 Jira를 주기적으로 읽을지 정합니다. 2026-12-04 기준 이 저장소에서 예약 실행(`schedule`)이 한 번도 돌지 않았으므로, 주기적으로 읽는 방식은 이 문제가 풀린 뒤에 고를 수 있습니다.
-5. **티켓이 아닌 이슈.** nightly 점검 기록 이슈(`night.py:64`), nightly 점검 티켓(`night.py:72`), 계획을 세울 상위 이슈(`needs-plan`, `.github/ISSUE_TEMPLATE/parent.md`), 이슈 댓글의 `@claude`(`team-call.yml:6`)를 각각 Jira로 옮길지, 다른 곳으로 옮길지, 없앨지 정합니다.
+1. **티켓 정보를 둘 Jira 필드.** 담당자는 assignee, 상위 티켓은 parent, 선행 티켓은 `is blocked by` 링크로 둡니다. 위험 등급은 커스텀 필드(L0~L3 선택형)로 만듭니다. 남은 것은 아래입니다.
+	- 고칠 저장소를 커스텀 필드로 둘지, Jira 기본 필드인 Components로 둘지
+	- 예상 파일(`paths`)을 어디서 읽을지. 지금 코드는 PR 검사(`events.py:121`), 겹침 경고(`events.py:162`), `CHANGE:` 알림 대상(`events.py:191`), 계획 충돌 검사(`collect.py`, `apply_plan.py`, `new_ticket.py`)에 씁니다. 문서의 "티켓에 적는 다섯 가지"에는 예상 파일이 없습니다.
+2. **Question 상태의 규칙.**
+	- 돌아갈 상태와 원래 담당자를 `QUESTION:` 댓글에 적는 형식
+	- Question 상태인 티켓은 KAN-9 자동화가 옮기지 않는다는 조건
+	- Question으로 옮기고 담당자를 바꾸는 일을 사람이 할지, CI 서비스 계정이 할지
+	- 사람 확인은 라벨로 정했으므로, 질문도 같은 방식(상태 유지 + 라벨)으로 맞출지
+3. **인계와 거절.** `HANDOFF:`와 `/reject`를 담당자가 비어 있는 `To Do`로 둘지 정합니다.
+4. **PR이 병합 없이 닫힐 때.** 지금 코드는 티켓을 착수 가능으로 되돌립니다(`events.py:224`). 문서에는 규칙이 없습니다.
+5. **티켓을 만드는 주체.** 문서는 "에이전트가 초안을 내고 사람이 고른다", "에이전트는 Jira를 읽고 댓글만 쓴다"고 정합니다. 사람이 시키면 에이전트가 Jira에 티켓을 바로 만들어도 되는지 정합니다.
+6. **티켓이 아닌 이슈.** nightly 점검 기록 이슈(`night.py:64`), nightly 점검 티켓(`night.py:72`), 계획을 세울 상위 이슈(`needs-plan`, `.github/ISSUE_TEMPLATE/parent.md`), `integration-check`, `needs-human`, 이슈 댓글의 `@claude`(`team-call.yml:6`)를 각각 Jira로 옮길지, 다른 곳으로 옮길지, 없앨지 정합니다.
 
 ## 바뀌는 계약
 GitHub 이슈에 기대는 동작은 20개입니다. 코드 위치는 `main` 5ed561c 기준입니다.
