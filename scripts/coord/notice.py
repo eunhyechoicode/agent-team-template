@@ -77,8 +77,33 @@ def my_tickets():
     return f"[내 티켓] {me}\n" + "\n".join(tickets) if tickets else ""
 
 
+def poteto_mode():
+    """pstack이 설치돼 있으면 poteto-mode를 따르라는 안내를 돌려줍니다. poteto-mode는 Skill 도구로 켜지지 않아 Read로 읽게 합니다."""
+    plugins = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "plugins"
+    try:
+        installed = json.loads((plugins / "installed_plugins.json").read_text())["plugins"].get("pstack@cursor-plugins", [])
+        roots = [Path(x["installPath"]) for x in installed if x.get("installPath")]
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        roots = []
+    skills = [r / "skills/poteto-mode/SKILL.md" for r in roots if (r / "skills/poteto-mode/SKILL.md").is_file()]
+    if not skills:  # 설치 기록이 없으면 캐시에서 가장 최근에 받은 것을 씁니다
+        skills = sorted(plugins.glob("cache/*/pstack/*/skills/poteto-mode/SKILL.md"), key=lambda p: (p.stat().st_mtime, str(p)), reverse=True)
+    if not skills:
+        return ""
+    skill = skills[0]
+    adapter = skill.parents[2] / "docs/harness/claude-code.md"
+    return (f"[poteto-mode] 이 저장소는 pstack의 poteto-mode로 일합니다. poteto-mode는 Skill 도구로 켜지지 않으므로 작업 전에 두 파일을 Read로 읽고 따릅니다: {skill}, {adapter}. "
+            "AGENTS.md와 다르면 AGENTS.md가 우선합니다.")
+
+
 def main(mode):
     hook = hook_input()
+    if mode == "session":
+        try:
+            if poteto := poteto_mode():
+                print(poteto)
+        except OSError:
+            pass
     follow_worktree(hook.get("cwd"))
     cfg = load_config()
     fetch(cfg["git"]["main"], int(os.environ.get("COORD_FETCH_SECONDS", "60")) if mode == "pretool" else 0)

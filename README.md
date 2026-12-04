@@ -486,6 +486,8 @@ Langfuse는 공식 Docker Compose로 팀 서버에 올립니다(4코어, 16GB, 1
 | 팀리더 | 요구가 생기면 (`assign_by = ai`) | 부모 이슈를 쓰고 `scripts/coord/plan_local.sh <번호>`. 계획을 보고 `y` |
 | 승인자 | 자동 배정 밖의 티켓 (`assign_by = ai`) | 티켓에 `/approve` 또는 `/approve @로그인`. 승인자는 `[team] approvers`이고 없으면 팀리더만 됩니다 |
 | 승인자 | 거절·인계된 티켓 | 티켓에 `/assign @로그인` |
+| 개발자 | 저장소를 처음 열 때 | Claude Code의 폴더 신뢰 질문에 수락합니다. pstack 플러그인 설치가 안내됩니다 |
+| 개발자 | pstack 설치 안내가 없을 때 | `claude plugin install pstack@cursor-plugins --scope project` |
 | 개발자 | 작업 시작 | `python3 scripts/coord/pickup.py <번호>` 후 안내대로 `cd`, `claude` |
 | 개발자 | 맡을 수 없으면 | 티켓에 `/reject 사유 한 줄` |
 | 개발자·에이전트 | 결정이 필요하면 | 티켓에 `QUESTION: 내용`. 답을 받으면 `/resume` |

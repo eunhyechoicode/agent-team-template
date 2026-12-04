@@ -4,6 +4,10 @@
       "Bash(*.env.secrets)", "Bash(*.env.secrets *)", "Bash(*.env.secrets\"*)", "Bash(*.env.secrets'*)", "Bash(*.env.variables)", "Bash(*.env.variables *)", "Bash(*.env.variables\"*)", "Bash(*.env.variables'*)"]
   },
   "worktree": {"baseRef": "head"},
+  "extraKnownMarketplaces": {
+    "cursor-plugins": {"source": {"source": "github", "repo": "cursor/plugins", "ref": "aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb"}}
+  },
+  "enabledPlugins": {"pstack@cursor-plugins": true},
   "hooks": {
     "SessionStart": [
       {"hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/coord/notice.py session", "timeout": 20}]}
