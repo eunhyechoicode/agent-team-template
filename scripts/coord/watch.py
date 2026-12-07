@@ -64,7 +64,7 @@ def watch(gh, cfg, now):
 
 
 def digest(gh, cfg, now):
-    """사람이 볼 것만 하루 한 번 모아 알립니다. 0건이어도 보냅니다. 알림이 없는 것 자체가 예약 실행 누락의 신호입니다."""
+    """하루 한 번 사람이 볼 것의 건수를 머리글로 보내고, 있으면 한 줄씩 붙입니다. 0건이어도 머리글을 보냅니다."""
     rows = {}
     for client in project_repos(gh, cfg):
         for name, why in WAITING.items():

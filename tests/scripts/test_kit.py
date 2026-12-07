@@ -988,8 +988,7 @@ class TeamServerTest(unittest.TestCase):
 
     def test_digest_always_reports_even_zero(self):
         self.run_script("watch.py", "--digest")
-        self.assertEqual(len(self.gh.slack), 1, "볼 것이 없어도 0건을 보냅니다")
-        self.assertIn("0건", self.gh.slack[0])
+        self.assertEqual(self.gh.slack, ["사람이 볼 것 0건"], "볼 것이 없어도 머리글 한 줄만 보냅니다")
         self.gh.slack.clear()
         self.gh.create_issue({"title": "질문 있음", "body": "", "labels": ["status:question"]})
         self.gh.create_issue({"title": "진행 중", "body": "", "labels": ["status:in-progress"]})
