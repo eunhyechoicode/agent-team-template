@@ -6,12 +6,19 @@ import sys
 import urllib.error
 import urllib.parse
 from datetime import datetime, timedelta, timezone
+from enum import StrEnum
 
 sys.dont_write_bytecode = True  # checkout에 __pycache__를 남기지 않습니다
 
 from coordlib import TEAM_REVIEW, GitHub, assignee, labels, linked_ticket, load_config, meta, notify, project_repos, timestamp
 
 WAITING = {"needs-human": "사람 판단", "status:lead-approval": "배정 대기", "status:question": "질문", "status:handoff": "인계", "status:rejected": "거절"}
+
+
+class Digest(StrEnum):
+    """일일 요약 알림 문구입니다. 0건일 때도 머리글만 보냅니다."""
+    HEADER = "사람이 볼 것 {count}건"
+    ROW = "- #{number} {title} ({why}) {url}"
 
 
 def ci_failures(gh, cfg, branch):
@@ -57,16 +64,14 @@ def watch(gh, cfg, now):
 
 
 def digest(gh, cfg, now):
-    """사람이 볼 것만 하루 한 번 모아 알립니다. 없으면 아무것도 보내지 않습니다."""
+    """사람이 볼 것만 하루 한 번 모아 알립니다. 0건이어도 보냅니다. 알림이 없는 것 자체가 예약 실행 누락의 신호입니다."""
     rows = {}
     for client in project_repos(gh, cfg):
         for name, why in WAITING.items():
             for item in client.call("GET", f"issues?state=open&per_page=100&labels={urllib.parse.quote(name)}"):
                 rows.setdefault((client.repo, item["number"]), (item, why))
-    if rows:
-        notify(f"사람이 볼 것 {len(rows)}건\n" + "\n".join(f"- #{n} {item['title']} ({why}) {item.get('html_url', '')}".rstrip() for (_, n), (item, why) in sorted(rows.items())))
-    else:
-        print("사람이 볼 것이 없습니다.")
+    listing = [Digest.ROW.format(number=n, title=item["title"], why=why, url=item.get("html_url", "")).rstrip() for (_, n), (item, why) in sorted(rows.items())]
+    notify("\n".join([Digest.HEADER.format(count=len(rows))] + listing))
 
 
 def human(item, author):
