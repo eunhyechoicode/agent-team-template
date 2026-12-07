@@ -2805,13 +2805,15 @@ class TemplateConfigTest(unittest.TestCase):
 
     def test_project_hooks_do_not_stop_ship_from_watching(self):
         """/ship은 저장소의 .claude/settings.json에 셸 명령(Bash)에 걸린 PreToolUse나 PermissionRequest 훅이 있으면
-        PR을 지켜보지 않고 리뷰만 합니다(RESULTS 25절). 변경 통지 훅은 파일을 고치는 도구에만 겁니다."""
+        PR을 지켜보지 않고 리뷰만 합니다(RESULTS 25절). 스킬, 타이머, 메시지와 질문에 건 훅도 같습니다.
+        훅은 파일을 고치는 도구(Edit, Write)와 MCP 도구에만 겁니다."""
         hooks = json.loads((KIT / ".claude/settings.json").read_text(encoding="utf-8"))["hooks"]
         self.assertNotIn("PermissionRequest", hooks)
         self.assertTrue(hooks["PreToolUse"], "변경 통지 훅은 남아 있어야 합니다")
         for entry in hooks["PreToolUse"]:
             self.assertTrue(entry.get("matcher"), "matcher가 없으면 모든 도구에 걸립니다")
-            self.assertLessEqual(set(entry["matcher"].split("|")), {"Edit", "Write"}, entry["matcher"])
+            self.assertIsNone(re.search(entry["matcher"], "Bash"), entry["matcher"])
+            self.assertTrue(entry["matcher"] == "Edit|Write" or entry["matcher"].startswith("mcp__"), entry["matcher"])
 
     def test_kit_scripts_leave_no_pycache_in_the_checkout(self):
         """키트 스크립트와 훅은 checkout에 __pycache__를 남기지 않아야 합니다.
