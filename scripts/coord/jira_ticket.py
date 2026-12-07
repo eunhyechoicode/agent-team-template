@@ -22,6 +22,12 @@ class Template(StrEnum):
     TASK = "Task"
 
 
+class EpicName(StrEnum):
+    """사이트가 Epic 유형을 부르는 이름입니다. 소문자로 적습니다."""
+    ENGLISH = "epic"
+    KOREAN = "에픽"
+
+
 class Section(StrEnum):
     GOAL = "목표"
     ACCEPTANCE = "인수 기준"
@@ -40,6 +46,7 @@ class Key(StrEnum):
     INPUTS = "inputs"
     DESCRIPTION = "description"
     ISSUE_TYPE = "issueType"
+    ISSUE_TYPE_NAME = "issueTypeName"
     ISSUE_TYPE_FIELD = "issuetype"
     FIELDS = "fields"
     ADDITIONAL_FIELDS = "additional_fields"
@@ -139,31 +146,44 @@ def carries_description(value):
     return False
 
 
+def values(holders, *keys):
+    """여러 객체에서 키 이름이 keys 중 하나인 값을 모읍니다. Jira는 필드 이름의 대소문자를 가리지 않으므로 여기서도 가리지 않습니다."""
+    wanted = {key.casefold() for key in keys}
+    return [value for holder in holders for key, value in holder.items() if str(key).casefold() in wanted]
+
+
 def review(operation, args):
-    """막을 이유를 돌려줍니다. 통과하면 None입니다."""
+    """막을 이유를 돌려줍니다. 통과하면 None입니다. description이 여러 곳에 있으면 모두 검사합니다."""
     if operation == Operation.CREATE:
-        kind = args.get(Key.ISSUE_TYPE) or Template.TASK
-        text = args.get(Key.DESCRIPTION)
-        if text is None:
-            text = mapping(args, Key.ADDITIONAL_FIELDS, operation).get(Key.DESCRIPTION)
+        holders = [args, mapping(args, Key.ADDITIONAL_FIELDS, operation)]
+        kinds = values(holders, Key.ISSUE_TYPE, Key.ISSUE_TYPE_NAME, Key.ISSUE_TYPE_FIELD) or [Template.TASK]
+        texts = values(holders, Key.DESCRIPTION) or [""]
     elif operation == Operation.EDIT:
-        fields = {**mapping(args, Key.ADDITIONAL_FIELDS, operation), **mapping(args, Key.FIELDS, operation)}
-        if Key.DESCRIPTION not in fields:
-            return None
-        kind, text = fields.get(Key.ISSUE_TYPE_FIELD), fields[Key.DESCRIPTION]
-        if isinstance(kind, dict):
-            kind = kind.get(Key.NAME)
+        holders = [mapping(args, Key.FIELDS, operation), mapping(args, Key.ADDITIONAL_FIELDS, operation)]
+        kinds = values(holders, Key.ISSUE_TYPE_FIELD)
+        texts = values(holders, Key.DESCRIPTION)
     elif WRITE_ISSUE.search(operation) and carries_description(args):
         return f"{PREFIX} {Operation.EXECUTE_WRITE}의 {operation} 작업은 {Key.DESCRIPTION}을 쓰지만 템플릿을 검사할 수 없어 막았습니다. 이슈는 {Operation.CREATE}나 {Operation.EDIT}로 만들고 고치세요."
     else:
         return None
-    if text is None:
-        text = ""
+    kind = kinds[0] if kinds else None
+    if isinstance(kind, dict):
+        kind = kind.get(Key.NAME)
+    is_html = args.get(Key.CONTENT_FORMAT) == ContentFormat.HTML
+    for text in texts:
+        problem = check("" if text is None else text, kind, is_html)
+        if problem:
+            return problem
+    return None
+
+
+def check(text, kind, is_html):
+    """description 하나가 템플릿의 칸을 채웠는지 봅니다."""
     if not isinstance(text, str):
         return f"{PREFIX} {Key.DESCRIPTION}이 문자열이 아니라 칸을 검사할 수 없어 막았습니다. ADF 대신 마크다운으로 보내세요."
-    found = sections(text, args.get(Key.CONTENT_FORMAT) == ContentFormat.HTML)
+    found = sections(text, is_html)
     if kind:
-        template = Template.EPIC if str(kind).lower() == Template.EPIC.lower() else Template.TASK
+        template = Template.EPIC if str(kind).strip().casefold() in set(EpicName) else Template.TASK
     else:
         template = Template.TASK if any(name in found for name in TASK_ONLY) else Template.EPIC
     missing = [name for name in TEMPLATES[template] if name not in found]
