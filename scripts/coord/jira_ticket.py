@@ -6,91 +6,197 @@ import html
 import json
 import re
 import sys
+from enum import IntEnum, StrEnum
 
 sys.dont_write_bytecode = True
 
+
+class Operation(StrEnum):
+    CREATE = "createJiraIssue"
+    EDIT = "editJiraIssue"
+    EXECUTE_WRITE = "executeWrite"
+
+
+class Template(StrEnum):
+    EPIC = "Epic"
+    TASK = "Task"
+
+
+class Section(StrEnum):
+    GOAL = "목표"
+    ACCEPTANCE = "인수 기준"
+    NON_GOALS = "하지 않을 일"
+    RISK = "위험 등급"
+    REPOSITORY = "고칠 저장소"
+    FILES = "예상 파일"
+    REFERENCE = "참고"
+
+
+class Key(StrEnum):
+    """훅 입력과 MCP 도구 인자의 키입니다."""
+    TOOL_NAME = "tool_name"
+    TOOL_INPUT = "tool_input"
+    NAME = "name"
+    INPUTS = "inputs"
+    DESCRIPTION = "description"
+    ISSUE_TYPE = "issueType"
+    ISSUE_TYPE_FIELD = "issuetype"
+    FIELDS = "fields"
+    ADDITIONAL_FIELDS = "additional_fields"
+    CONTENT_FORMAT = "contentFormat"
+
+
+class ContentFormat(StrEnum):
+    HTML = "html"
+
+
+class Exit(IntEnum):
+    BLOCK = 2
+
+
 TEMPLATES = {
-    "Epic": ["목표", "인수 기준", "하지 않을 일", "참고"],
-    "Task": ["목표", "인수 기준", "하지 않을 일", "위험 등급", "고칠 저장소", "예상 파일", "참고"],
+    Template.EPIC: [Section.GOAL, Section.ACCEPTANCE, Section.NON_GOALS, Section.REFERENCE],
+    Template.TASK: [Section.GOAL, Section.ACCEPTANCE, Section.NON_GOALS, Section.RISK, Section.REPOSITORY, Section.FILES, Section.REFERENCE],
 }
-TASK_ONLY = [name for name in TEMPLATES["Task"] if name not in TEMPLATES["Epic"]]
+TASK_ONLY = [name for name in TEMPLATES[Template.TASK] if name not in TEMPLATES[Template.EPIC]]
+PREFIX = "[Jira 티켓]"
+SCRIPT = "scripts/coord/jira_ticket.py"
 GUIDE = ".claude/skills/jira-ticket/SKILL.md"
-MARKDOWN_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(?P<title>.*?)(?:[ \t]+#+)?[ \t]*$", re.M)
+MARKDOWN_HEADING = re.compile(r"^ {0,3}(?P<level>#{1,6})[ \t]+(?P<title>.*?)(?:[ \t]+#+)?[ \t]*$", re.M)
 HTML_HEADING = re.compile(r"<h(?P<level>[1-6])\b[^>]*>(?P<title>.*?)</h(?P=level)\s*>", re.I | re.S)
 TAG = re.compile(r"<[^>]*>")
+COMMENT = re.compile(r"<!--.*?-->", re.S)
+MEDIA = re.compile(r"<(?:img|video|audio|object|embed|iframe)\b|<a\b[^>]*\bhref\s*=", re.I)
 WRITE_ISSUE = re.compile(r"(create|edit|update).*issue", re.I)
+
+
+class Malformed(Exception):
+    """호출 인자의 모양이 달라 검사할 수 없습니다."""
+
+
+def mapping(holder, key, where):
+    """holder[key]를 객체로 돌려줍니다. 없으면 빈 객체입니다."""
+    value = holder.get(key)
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise Malformed(f"{where}의 {key}가 객체가 아니라 {type(value).__name__}입니다. JSON 문자열로 감싸지 말고 객체로 보내세요.")
+    return value
 
 
 def call(payload):
     """훅 입력을 (작업 이름, 인자)로 바꿉니다. executeWrite는 감싼 작업을 꺼냅니다."""
-    operation, args = payload["tool_name"].rsplit("__", 1)[-1], payload["tool_input"]
-    if operation == "executeWrite":
-        return args["name"], args.get("inputs") or {}
+    if not isinstance(payload, dict) or not isinstance(payload.get(Key.TOOL_NAME), str):
+        raise Malformed(f"훅 입력에 {Key.TOOL_NAME}이 없습니다.")
+    operation, args = payload[Key.TOOL_NAME].rsplit("__", 1)[-1], mapping(payload, Key.TOOL_INPUT, "훅 입력")
+    if operation == Operation.EXECUTE_WRITE:
+        name = args.get(Key.NAME)
+        if not isinstance(name, str) or not name:
+            raise Malformed(f"{Operation.EXECUTE_WRITE}에 작업 이름({Key.NAME})이 없습니다. discover가 돌려준 작업 이름을 넣으세요.")
+        return name, mapping(args, Key.INPUTS, Operation.EXECUTE_WRITE)
     return operation, args
 
 
-def plain(text):
-    return html.unescape(TAG.sub("", text)).strip()
+def level(head):
+    value = head["level"]
+    return int(value) if value.isdigit() else len(value)
+
+
+def title(head, is_html):
+    return html.unescape(TAG.sub("", head["title"])).strip() if is_html else head["title"].strip()
+
+
+def has_content(text, is_html):
+    """HTML은 태그를 뺀 글자나 이미지·링크가 있으면, 마크다운은 주석을 뺀 글자가 있으면 내용이 있다고 봅니다."""
+    if is_html:
+        return bool(MEDIA.search(text) or html.unescape(TAG.sub("", text)).strip())
+    return bool(COMMENT.sub("", text).strip())
 
 
 def sections(text, is_html):
-    """제목마다 내용이 있는지 돌려줍니다. 같은 제목이 여러 번 나오면 하나라도 내용이 있으면 됩니다."""
+    """제목마다 내용이 있는지 돌려줍니다. 칸은 같거나 더 높은 단계의 제목에서 끝나므로 하위 제목 아래의 내용도 칸의 내용입니다.
+    같은 제목이 여러 번 나오면 하나라도 내용이 있으면 됩니다."""
     heads = list((HTML_HEADING if is_html else MARKDOWN_HEADING).finditer(text))
+    ends = [head.start() for head in heads[1:]] + [len(text)]
     found = {}
-    for head, after in zip(heads, heads[1:] + [None]):
-        title = plain(head["title"])
-        body = plain(text[head.end():after.start() if after else len(text)])
-        found[title] = found.get(title, False) or bool(body)
+    for index, head in enumerate(heads):
+        filled = False
+        for inner, end in zip(heads[index:], ends[index:]):
+            if inner is not head and level(inner) <= level(head):
+                break
+            filled = filled or has_content(text[inner.end():end], is_html)
+        name = title(head, is_html)
+        found[name] = found.get(name, False) or filled
     return found
+
+
+def carries_description(value):
+    """인자 어디에든 description 키가 있는지 봅니다."""
+    if isinstance(value, dict):
+        return any(str(key).casefold() == Key.DESCRIPTION for key in value) or any(carries_description(item) for item in value.values())
+    if isinstance(value, list):
+        return any(carries_description(item) for item in value)
+    return False
 
 
 def review(operation, args):
     """막을 이유를 돌려줍니다. 통과하면 None입니다."""
-    if operation == "createJiraIssue":
-        kind = args.get("issueType") or "Task"
-        text = args.get("description")
+    if operation == Operation.CREATE:
+        kind = args.get(Key.ISSUE_TYPE) or Template.TASK
+        text = args.get(Key.DESCRIPTION)
         if text is None:
-            text = (args.get("additional_fields") or {}).get("description")
-    elif operation == "editJiraIssue":
-        fields = {**(args.get("additional_fields") or {}), **(args.get("fields") or {})}
-        if "description" not in fields:
+            text = mapping(args, Key.ADDITIONAL_FIELDS, operation).get(Key.DESCRIPTION)
+    elif operation == Operation.EDIT:
+        fields = {**mapping(args, Key.ADDITIONAL_FIELDS, operation), **mapping(args, Key.FIELDS, operation)}
+        if Key.DESCRIPTION not in fields:
             return None
-        kind, text = fields.get("issuetype"), fields["description"]
+        kind, text = fields.get(Key.ISSUE_TYPE_FIELD), fields[Key.DESCRIPTION]
         if isinstance(kind, dict):
-            kind = kind.get("name")
-    elif WRITE_ISSUE.search(operation):
-        return f"[Jira 티켓] executeWrite의 {operation} 작업은 템플릿을 검사할 수 없어 막았습니다. 이슈는 createJiraIssue나 editJiraIssue로 만들고 고치세요."
+            kind = kind.get(Key.NAME)
+    elif WRITE_ISSUE.search(operation) and carries_description(args):
+        return f"{PREFIX} {Operation.EXECUTE_WRITE}의 {operation} 작업은 {Key.DESCRIPTION}을 쓰지만 템플릿을 검사할 수 없어 막았습니다. 이슈는 {Operation.CREATE}나 {Operation.EDIT}로 만들고 고치세요."
     else:
         return None
     if text is None:
         text = ""
     if not isinstance(text, str):
-        return "[Jira 티켓] description이 문자열이 아니라 칸을 검사할 수 없어 막았습니다. ADF 대신 마크다운으로 보내세요."
-    found = sections(text, args.get("contentFormat") == "html")
+        return f"{PREFIX} {Key.DESCRIPTION}이 문자열이 아니라 칸을 검사할 수 없어 막았습니다. ADF 대신 마크다운으로 보내세요."
+    found = sections(text, args.get(Key.CONTENT_FORMAT) == ContentFormat.HTML)
     if kind:
-        template = "Epic" if str(kind).lower() == "epic" else "Task"
+        template = Template.EPIC if str(kind).lower() == Template.EPIC.lower() else Template.TASK
     else:
-        template = "Task" if any(name in found for name in TASK_ONLY) else "Epic"
+        template = Template.TASK if any(name in found for name in TASK_ONLY) else Template.EPIC
     missing = [name for name in TEMPLATES[template] if name not in found]
     empty = [name for name in TEMPLATES[template] if found.get(name) is False]
     if not missing and not empty:
         return None
-    lines = [f"[Jira 티켓] {template} 템플릿의 칸이 모자라 막았습니다."]
+    lines = [f"{PREFIX} {template} 템플릿의 칸이 모자라 막았습니다."]
     if not kind:
-        lines.append(f"이슈 유형을 받지 못해 칸 제목을 보고 {template} 템플릿으로 판단했습니다. 다르면 fields.issuetype을 함께 보내세요.")
+        task_only = ", ".join(TASK_ONLY)
+        if template == Template.TASK:
+            lines.append(f"이슈 유형을 받지 못했고 {Template.TASK} 전용 칸({task_only})이 있어 {Template.TASK}로 판단했습니다. {Template.EPIC}이라면 그 칸을 빼세요.")
+        else:
+            lines.append(f"이슈 유형을 받지 못했고 {Template.TASK} 전용 칸({task_only})이 없어 {Template.EPIC}으로 판단했습니다. {Template.TASK}라면 그 칸을 넣으세요.")
     if missing:
         lines.append("빠진 칸: " + ", ".join(missing))
     if empty:
         lines.append("비어 있는 칸: " + ", ".join(empty))
-    lines.append(f"칸마다 제목 줄(예: ## 목표)과 내용을 넣으세요. 템플릿: {GUIDE}")
+    lines.append(f"칸마다 제목 줄(예: ## {Section.GOAL})과 내용을 넣으세요. 템플릿: {GUIDE}")
     return "\n".join(lines)
 
 
 def main():
-    problem = review(*call(json.load(sys.stdin)))
+    try:
+        problem = review(*call(json.load(sys.stdin)))
+    except Malformed as error:
+        problem = f"{PREFIX} 호출 인자의 모양이 달라 템플릿을 검사하지 못해 막았습니다. {error}"
+    except ValueError as error:
+        problem = f"{PREFIX} 훅 입력이 JSON이 아니라 막았습니다({error})."
+    except Exception as error:
+        problem = f"{PREFIX} 훅 안에서 오류가 나 막았습니다({type(error).__name__}: {error}). {SCRIPT}의 결함이니 담당자에게 알리세요."
     if problem:
         print(problem, file=sys.stderr)
-        sys.exit(2)
+        sys.exit(Exit.BLOCK)
 
 
 if __name__ == "__main__":

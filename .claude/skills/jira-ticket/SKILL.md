@@ -8,7 +8,8 @@ Epic과 Task의 description은 아래 템플릿을 따릅니다. `scripts/coord/
 - 제목(summary)은 영어로, 본문은 한국어로 씁니다.
 - 사이트와 프로젝트는 `AGENTS.md`의 `## Jira`에 적힌 것만 씁니다.
 - 칸 제목은 아래 제목 줄 그대로 씁니다. HTML로 보낼 때는 `contentFormat: html`과 `<h2>목표</h2>`처럼 씁니다.
-- description을 고칠 때는 모든 칸을 다시 보냅니다. `fields.issuetype`을 함께 보내지 않으면 훅이 칸 제목을 보고 Epic인지 Task인지 판단합니다.
+- description을 고칠 때는 모든 칸을 다시 보냅니다. 훅은 칸 제목을 보고 Epic인지 Task인지 판단합니다. `fields.issuetype`은 이슈 유형을 실제로 바꾸므로 템플릿을 알리려고 보내지 않습니다.
+- 칸 안을 하위 제목(`###`)으로 나눠도 됩니다. 칸은 같거나 더 높은 단계의 제목에서 끝납니다.
 
 ## Epic
 
