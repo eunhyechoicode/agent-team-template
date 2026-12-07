@@ -1036,6 +1036,20 @@ class TeamServerTest(unittest.TestCase):
         self.assertIn("문제 A", self.gh.comments[log["number"]][0])
         self.assertIn("YOUR_GITHUB_LOGIN를 기록 이슈", out)
 
+    def test_night_fails_when_assignment_fails_otherwise(self):
+        """배정이 422가 아닌 이유(권한, 서버 오류)로 실패하면 지금처럼 실패로 끝납니다."""
+        issues = fake_github.Handler._issues
+
+        def forbid_assign(handler, method, parts, query, body):
+            if method == "PATCH" and "assignees" in body:
+                return handler._send(403, {"message": "Must have admin rights to Repository."})
+            return issues(handler, method, parts, query, body)
+
+        with mock.patch.object(fake_github.Handler, "_issues", forbid_assign):
+            result = subprocess.run([sys.executable, str(self.dir / "scripts/coord/night.py"), self.night_results("문제 A")], cwd=self.dir, env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("HTTP Error 403", result.stderr)
+
     def test_night_tells_when_sweep_fails(self):
         folder = Path(self.night_results("문제 A"))
         (folder / "night.json").write_text(json.dumps({"subtype": "success", "is_error": True, "result": "Invalid API key"}), encoding="utf-8")
