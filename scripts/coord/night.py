@@ -7,7 +7,9 @@ import json
 import os
 import re
 import sys
+import urllib.error
 from datetime import date
+from http import HTTPStatus
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # checkout에 __pycache__를 남기지 않습니다
@@ -65,7 +67,13 @@ def log_issue(gh, who):
     rows = gh.issues(label="night-log")
     issue = rows[0] if rows else gh.call("POST", "issues", {"title": "nightly 점검 기록", "body": "nightly 점검이 찾은 문제를 기록합니다. 사람이 돌아보는 곳이고, 여기 적힌 일은 티켓이 아닙니다. 이번 주 당번에게 배정됩니다.", "labels": ["night-log"]})
     if [x["login"] for x in issue.get("assignees") or []] != [who]:
-        gh.set_assignee(issue, who)
+        try:
+            gh.set_assignee(issue, who)
+        except urllib.error.HTTPError as error:
+            # 템플릿의 placeholder처럼 GitHub가 배정할 수 없는 당번이어도 기록은 남깁니다.
+            if error.code != HTTPStatus.UNPROCESSABLE_ENTITY:
+                raise
+            print(f"당번 {who}를 기록 이슈 #{issue['number']}에 배정하지 못했습니다(HTTP {error.code}). 기록은 남깁니다. .coord/config.ini의 [night] duty와 [team] lead를 확인하세요.")
     return issue["number"]
 
 

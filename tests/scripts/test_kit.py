@@ -1027,6 +1027,15 @@ class TeamServerTest(unittest.TestCase):
         self.assertIn("렌더링 다름", log[0])
         self.assertIn("@​ana", log[0])
 
+    def test_night_records_when_duty_cannot_be_assigned(self):
+        """당번이 GitHub가 배정할 수 없는 계정이어도(템플릿의 placeholder) 기록은 남기고 실패하지 않습니다."""
+        self.config.write_text(CONFIG + "[night]\nduty = YOUR_GITHUB_LOGIN\n", encoding="utf-8")
+        out = self.run_script("night.py", self.night_results("문제 A"))
+        log = self.logs()[0]
+        self.assertEqual(log["assignees"], [])
+        self.assertIn("문제 A", self.gh.comments[log["number"]][0])
+        self.assertIn("YOUR_GITHUB_LOGIN를 기록 이슈", out)
+
     def test_night_tells_when_sweep_fails(self):
         folder = Path(self.night_results("문제 A"))
         (folder / "night.json").write_text(json.dumps({"subtype": "success", "is_error": True, "result": "Invalid API key"}), encoding="utf-8")
