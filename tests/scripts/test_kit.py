@@ -957,18 +957,18 @@ class JiraTicketHookTest(unittest.TestCase):
         cls.tools = Path(tempfile.mkdtemp())
         gh = cls.tools / "gh"
         variables = json.dumps([{"name": "JIRA_SITE_URL", "value": "https://your-team.atlassian.net"}, {"name": "JIRA_PROJECT_KEY", "value": "PRJ"}])
-        gh.write_text(f"#!/bin/sh\necho '{variables}'\n", encoding="utf-8")
+        gh.write_text(f"#!/bin/sh\nif [ -n \"$GH_FAKE_FAIL\" ]; then echo 'HTTP 401: Bad credentials' >&2; exit 1; fi\necho '{variables}'\n", encoding="utf-8")
         gh.chmod(0o755)
 
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(cls.tools, True)
 
-    def hook(self, tool, args):
-        if tool == "createJiraIssue":
+    def hook(self, tool, args, site=True, gh_fails=False):
+        if tool == "createJiraIssue" and site:
             args = {**self.SITE, **args}
         payload = {"tool_name": f"mcp__atlassian__{tool}", "tool_input": args}
-        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "", "PATH": f"{self.tools}{os.pathsep}{os.environ['PATH']}"}
+        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "", "PATH": f"{self.tools}{os.pathsep}{os.environ['PATH']}", "GH_FAKE_FAIL": "1" if gh_fails else ""}
         result = subprocess.run([sys.executable, str(KIT / "scripts/coord/jira_ticket.py")], input=json.dumps(payload), env=env, capture_output=True, text=True)
         return result.returncode, result.stderr
 
@@ -991,6 +991,52 @@ class JiraTicketHookTest(unittest.TestCase):
         self.assertEqual(self.hook("editJiraIssue", {"issueIdOrKey": "KAN-1", "fields": {"labels": ["type:chore"]}}), (0, ""))
         self.assertEqual(self.hook("editJiraIssue", {"issueIdOrKey": "KAN-1", "fields": {"labels": ["infra"]}})[0], 2)
         self.assertEqual(self.hook("editJiraIssue", {"issueIdOrKey": "KAN-1", "additional_fields": {"labels": []}})[0], 2)
+
+    def ready(self, **extra):
+        """템플릿과 라벨을 갖춘 Task 생성 인자입니다."""
+        return {"issueType": "Task", "description": self.TASK, "labels": ["type:feat"], **extra}
+
+    def test_create_accepts_the_configured_site_in_any_host_form(self):
+        for cloud in ("your-team.atlassian.net", "https://your-team.atlassian.net/", "your-team", "YOUR-TEAM.atlassian.net"):
+            self.assertEqual(self.hook("createJiraIssue", self.ready(cloudId=cloud, projectKey="prj"), site=False), (0, ""), cloud)
+
+    def test_create_blocks_another_site(self):
+        for cloud in ("other.atlassian.net", "7a986443-6bfb-4c7f-b104-58b2e49b36bb", ""):
+            code, err = self.hook("createJiraIssue", self.ready(cloudId=cloud, projectKey="PRJ"), site=False)
+            self.assertEqual(code, 2, cloud)
+            self.assertIn("JIRA_SITE_URL", err)
+            self.assertIn("your-team.atlassian.net", err, "넣을 호스트 이름을 알려 줍니다")
+
+    def test_create_blocks_another_project(self):
+        for extra in ({"projectKey": "OPS"}, {"projectKey": "PRJ", "additional_fields": {"project": {"key": "OPS"}}}, {"projectKey": "PRJ", "additional_fields": {"projectKey": "OPS"}}):
+            code, err = self.hook("createJiraIssue", self.ready(**extra))
+            self.assertEqual(code, 2, extra)
+            self.assertIn("OPS", err)
+        self.assertEqual(self.hook("createJiraIssue", self.ready(additional_fields={"project": {"key": "PRJ"}}))[0], 0)
+        code, err = self.hook("createJiraIssue", self.ready(additional_fields={"project": {"id": "10000"}}))
+        self.assertEqual(code, 2)
+        self.assertIn("projectKey", err, "id로 보낸 프로젝트는 key로 다시 보내라고 알려 줍니다")
+
+    def test_execute_write_uses_the_outer_cloud_id(self):
+        inner = self.ready(cloudId="your-team.atlassian.net", projectKey="PRJ")
+        self.assertEqual(self.hook("executeWrite", {"name": "createJiraIssue", "cloudId": "your-team.atlassian.net", "inputs": inner}), (0, ""))
+        code, err = self.hook("executeWrite", {"name": "createJiraIssue", "cloudId": "other.atlassian.net", "inputs": inner})
+        self.assertEqual(code, 2, "inputs 안의 cloudId가 실제로 쓰이는 바깥 값을 가리지 못합니다")
+        self.assertIn("other.atlassian.net", err)
+
+    def test_execute_write_blocks_other_ways_to_create_issues(self):
+        for name in ("createJiraIssueBulk", "bulkCreateJiraIssues", "cloneJiraIssue", "createIssueFromTemplate", "moveJiraIssues"):
+            code, err = self.hook("executeWrite", {"name": name, "cloudId": "other.atlassian.net", "inputs": {"projectKey": "X"}})
+            self.assertEqual(code, 2, name)
+            self.assertIn("createJiraIssue", err)
+        self.assertEqual(self.hook("executeWrite", {"name": "createJiraIssueLink", "cloudId": "your-team.atlassian.net", "inputs": {}}), (0, ""), "링크는 이슈를 만들지 않습니다")
+
+    def test_create_blocks_when_variables_cannot_be_read_and_reports_everything(self):
+        code, err = self.hook("createJiraIssue", {"issueType": "Task", "description": "## 목표\n\n내용"}, gh_fails=True)
+        self.assertEqual(code, 2)
+        self.assertIn("저장소 변수를 읽지 못해", err)
+        self.assertIn("빠진 칸", err, "변수 문제와 템플릿 문제를 함께 알려 줍니다")
+        self.assertEqual(self.hook("editJiraIssue", {"issueIdOrKey": "PRJ-1", "fields": {"labels": ["type:chore"]}}, gh_fails=True), (0, ""), "고치기는 변수를 읽지 않습니다")
 
     def test_hook_leaves_no_bytecode(self):
         cache = KIT / "scripts/coord/__pycache__"
@@ -3149,7 +3195,7 @@ class WorkflowTest(unittest.TestCase):
 class BootstrapTest(unittest.TestCase):
     """설치 스크립트를 가짜 gh로 돌려 어떤 요청을 보내는지 봅니다."""
 
-    def boot(self, *args, fail=""):
+    def boot(self, *args, fail="", variables="JIRA_SITE_URL JIRA_PROJECT_KEY"):
         work = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, work, True)
         subprocess.run(["git", "init", "-q", str(work)], check=True)
@@ -3158,13 +3204,24 @@ class BootstrapTest(unittest.TestCase):
         tools = work / "bin"
         tools.mkdir()
         gh = tools / "gh"
-        gh.write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$GH_LOG"\ncase "$*" in *default_branch*) echo main ;; "variable list"*) printf \'JIRA_SITE_URL\\nJIRA_PROJECT_KEY\\n\' ;; esac\n'
+        gh.write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$GH_LOG"\ncase "$*" in *default_branch*) echo main ;; "variable list"*) printf \'%s\\n\' $GH_VARS ;; esac\n'
                       'if [ -n "$GH_FAIL" ]; then case "$*" in *"$GH_FAIL"*) exit 1 ;; esac; fi\nexit 0\n', encoding="utf-8")
         gh.chmod(0o755)
         log = work / "gh.log"
-        env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "GH_LOG": str(log), "GH_FAIL": fail}
+        env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "GH_LOG": str(log), "GH_FAIL": fail, "GH_VARS": variables}
         done = subprocess.run(["bash", "scripts/coord/bootstrap.sh", *args], cwd=work, env=env, capture_output=True, text=True)
         return done, (log.read_text(encoding="utf-8").splitlines() if log.exists() else [])
+
+    def test_empty_jira_variables_stop_before_any_change(self):
+        """티켓을 쓸 Jira 사이트와 프로젝트가 정해지기 전에는 아무것도 만들지 않습니다."""
+        for variables, missing in (("JIRA_SITE_URL", "JIRA_PROJECT_KEY"), ("JIRA_PROJECT_KEY", "JIRA_SITE_URL"), ("", "JIRA_SITE_URL")):
+            done, calls = self.boot("--apply", variables=variables)
+            self.assertEqual(done.returncode, 1, variables)
+            self.assertIn(missing, done.stderr)
+            self.assertFalse([c for c in calls if not c.startswith("variable list")], "변수 확인 말고는 아무 요청도 보내지 않습니다")
+        done, calls = self.boot("--apply", fail="variable list")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("gh auth status", done.stderr)
 
     def test_no_rules_skips_rulesets_and_auto_merge(self):
         """무료 요금제의 비공개 저장소처럼 규칙을 쓸 수 없는 곳에서는 규칙과 auto-merge를 건너뛰고 끝까지 갑니다."""

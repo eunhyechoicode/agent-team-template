@@ -81,7 +81,8 @@ TAG = re.compile(r"<[^>]*>")
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 MEDIA = re.compile(r"<(?:img|video|audio|object|embed|iframe)\b|<a\b[^>]*\bhref\s*=", re.I)
 WRITE_ISSUE = re.compile(r"(create|edit|update).*issue", re.I)
-CREATE_ISSUE = re.compile(r"create\w*issues?$", re.I)
+# 이슈를 새로 만들거나 다른 곳으로 옮기는 작업입니다. 링크, 댓글, 작업 기록은 이슈를 만들지 않으므로 뺍니다.
+CREATE_ISSUE = re.compile(r"(create|clone|copy|move)\w*issue(?!\w*(link|comment|worklog))", re.I)
 SITE_SUFFIX = ".atlassian.net"
 
 
@@ -227,6 +228,8 @@ def target_problem(args):
         return f"{PREFIX} 사이트({cloud or '없음'})가 저장소 변수 {Variable.SITE}({host})와 달라 막았습니다. {Target.CLOUD_ID}에는 UUID가 아니라 호스트 이름 {host}를 넣으세요."
     # additional_fields의 project도 프로젝트를 정할 수 있으므로 함께 봅니다.
     keys = [args.get(Target.PROJECT_KEY)] + values([mapping(args, Key.ADDITIONAL_FIELDS, Operation.CREATE)], Target.PROJECT_KEY, Target.PROJECT)
+    if any(isinstance(key, dict) and not key.get(Target.KEY) for key in keys):
+        return f"{PREFIX} 프로젝트를 key 없이(id 등으로) 보내 확인하지 못해 막았습니다. {Target.PROJECT_KEY}에 {project}를 넣으세요."
     keys = [key.get(Target.KEY) if isinstance(key, dict) else key for key in keys]
     wrong = [str(key or "없음") for key in keys if str(key or "").strip().upper() != project.upper()]
     if wrong:
@@ -259,7 +262,11 @@ def review(operation, args):
     is_html = args.get(Key.CONTENT_FORMAT) == ContentFormat.HTML
     problems = [next((p for p in (check("" if text is None else text, kind, is_html) for text in texts) if p), None), label_problem(tags)]
     if operation == Operation.CREATE:
-        problems.insert(0, target_problem(args))
+        try:
+            problems.insert(0, target_problem(args))
+        except Blocked as error:
+            # 변수를 읽지 못해도 템플릿과 라벨 문제는 한 번에 함께 알립니다.
+            problems.insert(0, str(error))
     return "\n\n".join(p for p in problems if p) or None
 
 
