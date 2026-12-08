@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """`.claude/settings.json`의 `enabledPlugins` 중 설치되지 않은 플러그인을 설치하는 SessionStart 훅입니다.
 저장소의 `enabledPlugins`만으로는 설치되지 않아 이 훅이 대신 `claude plugin install`을 부릅니다.
+공식 마켓(`claude-plugins-official`)은 CLI가 커밋 SHA 고정을 거부하므로 고정 없이 등록합니다.
 `CI`가 있거나 `COORD_NO_PLUGINS=1`이면 아무것도 하지 않습니다."""
 import fcntl
 import json
@@ -15,6 +16,7 @@ sys.dont_write_bytecode = True  # checkout에 __pycache__를 남기지 않습니
 
 ROOT = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path(__file__).resolve().parents[2])
 HOME = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+OFFICIAL = "claude-plugins-official"
 DEADLINE = time.monotonic() + 100  # 훅 제한 시간(120초)보다 먼저 끝내야 finally가 settings.json을 되돌립니다
 
 
@@ -95,13 +97,19 @@ def claude(*args):
         raise RuntimeError(lines[-1] if lines else f"exit {done.returncode}")
 
 
+def commands(name, market):
+    """설치에 부를 `claude plugin` 인자 목록입니다. 마켓을 project 범위로 먼저 등록합니다. 이미 있으면 CLI가 그대로 둡니다."""
+    repo = "anthropics/claude-plugins-official" if name.partition("@")[2] == OFFICIAL else source(market)
+    return [["marketplace", "add", repo, "--scope", "project"], ["install", name, "--scope", "project"]]
+
+
 def install(name, market):
     settings = ROOT / ".claude/settings.json"
     before = settings.read_bytes()
     try:
-        claude("marketplace", "add", source(market), "--scope", "local")
-        claude("install", name, "--scope", "project")
-    finally:  # project 범위 설치는 settings.json을 다시 써서 작업 트리를 더럽힙니다. 내용은 같으니 원래 파일로 돌립니다
+        for args in commands(name, market):
+            claude(*args)
+    finally:  # project 범위 등록과 설치는 settings.json을 다시 써서 작업 트리를 더럽힙니다. 내용은 같으니 원래 파일로 돌립니다
         if settings.read_bytes() != before:
             settings.write_bytes(before)
 
@@ -143,14 +151,14 @@ def run():
             print(f"[플러그인] {name!r}: 이름이 <이름>@<마켓> 형식이 아니라 건너뜁니다")
             continue
         market = markets.get(name.partition("@")[2]) if isinstance(markets, dict) else None
-        if not source(market):
+        if name.partition("@")[2] != OFFICIAL and not source(market):
             print(f"[플러그인] {name}: extraKnownMarketplaces에 커밋 SHA로 고정한 GitHub 출처가 없어 건너뜁니다")
             continue
         try:
             install(name, market)
             print(f"[플러그인] {name} 설치를 마쳤습니다. `/reload-plugins`를 실행하거나 새 세션을 열면 쓸 수 있습니다")
         except (OSError, RuntimeError, subprocess.SubprocessError) as e:
-            print(f"[플러그인] {name} 설치 실패: {e}. 직접 설치: claude plugin marketplace add {source(market)} --scope local && claude plugin install {name} --scope project")
+            print(f"[플러그인] {name} 설치 실패: {e}. 직접 설치: " + " && ".join("claude plugin " + " ".join(args) for args in commands(name, market)))
 
 
 if __name__ == "__main__":

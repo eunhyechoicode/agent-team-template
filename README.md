@@ -486,10 +486,10 @@ Langfuse는 공식 Docker Compose로 팀 서버에 올립니다(4코어, 16GB, 1
 | 팀리더 | 요구가 생기면 (`assign_by = ai`) | 부모 이슈를 쓰고 `scripts/coord/plan_local.sh <번호>`. 계획을 보고 `y` |
 | 승인자 | 자동 배정 밖의 티켓 (`assign_by = ai`) | 티켓에 `/approve` 또는 `/approve @로그인`. 승인자는 `[team] approvers`이고 없으면 팀리더만 됩니다 |
 | 승인자 | 거절·인계된 티켓 | 티켓에 `/assign @로그인` |
-| 개발자 | 저장소를 처음 열 때 | Claude Code의 폴더 신뢰 질문에 수락합니다. 첫 세션의 SessionStart 훅(`scripts/coord/plugins.py`)이 `.claude/settings.json`의 `enabledPlugins`에 있는 플러그인(지금은 pstack)을 설치합니다. `/reload-plugins`를 실행하거나 새 세션을 열면 쓸 수 있습니다 |
-| 개발자 | 플러그인이 설치되지 않았을 때 | 훅이 실패 메시지에 출력한 명령을 실행합니다. pstack은 `claude plugin marketplace add cursor/plugins#aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb --scope local && claude plugin install pstack@cursor-plugins --scope project`. 끄려면 `.claude/settings.local.json`의 `enabledPlugins`에 `false`로 적습니다 |
+| 개발자 | 저장소를 처음 열 때 | Claude Code의 폴더 신뢰 질문에 수락합니다. 첫 세션의 SessionStart 훅(`scripts/coord/plugins.py`)이 `.claude/settings.json`의 `enabledPlugins`에 있는 플러그인(지금은 pstack, pyright-lsp, skill-creator)을 project 범위로 설치합니다. pyright-lsp는 `.tool-versions`의 버전으로 pyright 실행 파일을 따로 설치해야 동작합니다(`npm install -g pyright@1.1.414` 또는 `pipx install pyright==1.1.414`). asdf에는 pyright 플러그인이 없어 `asdf install`이 이 줄을 건너뜁니다. `/reload-plugins`를 실행하거나 새 세션을 열면 쓸 수 있습니다 |
+| 개발자 | 플러그인이 설치되지 않았을 때 | 훅이 실패 메시지에 출력한 명령을 실행합니다. pstack은 `claude plugin marketplace add cursor/plugins#aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb --scope project && claude plugin install pstack@cursor-plugins --scope project`. 공식 플러그인은 `claude plugin marketplace add anthropics/claude-plugins-official --scope project && claude plugin install pyright-lsp@claude-plugins-official --scope project`처럼 마켓을 고정 없이 등록합니다. 끄려면 `.claude/settings.local.json`의 `enabledPlugins`에 `false`로 적습니다 |
 | 개발자 | poteto-mode가 필요할 때 | 세션에서 `/pstack:poteto-mode`로 켭니다. 자동으로 켜지지 않습니다 |
-| 팀리더 | 플러그인을 추가할 때 | `.claude/settings.json`에 두 줄을 넣습니다. `extraKnownMarketplaces`에 `"<마켓>": {"source": {"source": "github", "repo": "<owner/repo>", "ref": "<커밋 SHA>"}}`, `enabledPlugins`에 `"<이름>@<마켓>": true`. 이미 있는 마켓이면 `enabledPlugins` 한 줄입니다. 모든 팀원 컴퓨터에 외부 코드를 설치하므로 리드가 승인합니다 |
+| 팀리더 | 플러그인을 추가할 때 | `.claude/settings.json`에 두 줄을 넣습니다. `extraKnownMarketplaces`에 `"<마켓>": {"source": {"source": "github", "repo": "<owner/repo>", "ref": "<커밋 SHA>"}}`, `enabledPlugins`에 `"<이름>@<마켓>": true`. 이미 있는 마켓이면 `enabledPlugins` 한 줄입니다. 공식 마켓(`claude-plugins-official`)은 커밋 SHA로 고정할 수 없으므로 `extraKnownMarketplaces`에 넣지 않고 `enabledPlugins` 한 줄만 넣습니다. 모든 팀원 컴퓨터에 외부 코드를 설치하므로 리드가 승인합니다 |
 | 개발자 | 작업 시작 | `python3 scripts/coord/pickup.py <번호>` 후 안내대로 `cd`, `claude` |
 | 개발자 | 맡을 수 없으면 | 티켓에 `/reject 사유 한 줄` |
 | 개발자·에이전트 | 결정이 필요하면 | 티켓에 `QUESTION: 내용`. 답을 받으면 `/resume` |
