@@ -9,6 +9,7 @@ import sys
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
@@ -139,6 +140,41 @@ def jira_key(pr):
     key = re.compile(rf"(?<![A-Za-z0-9]){re.escape(project)}-[1-9]\d*(?!\d)")
     found = key.search(pr["head"]["ref"]) or key.search(pr.get("title") or "")
     return found.group(0) if found else None
+
+
+class ChangeType(str, Enum):
+    """변경 종류입니다. 티켓과 PR의 `type:<값>` 라벨, 커밋 제목의 Conventional Commits 접두어가 이 값만 씁니다.
+    순서가 우선순위입니다. 한 PR에 종류가 섞이면 앞의 것을 고릅니다."""
+    FEAT = "feat"
+    FIX = "fix"
+    REFACTOR = "refactor"
+    DOCS = "docs"
+    TEST = "test"
+    CHORE = "chore"
+
+
+TYPE_LABEL = "type:"
+COMMIT_PREFIX = re.compile(r"^(?P<type>[^\s(!:]+)(?:\([^)]*\))?!?: \S")
+
+
+def type_label(kind):
+    return TYPE_LABEL + ChangeType(kind).value
+
+
+def type_labels():
+    """고를 수 있는 라벨 목록입니다. 막는 메시지에 넣습니다."""
+    return ", ".join(type_label(kind) for kind in ChangeType)
+
+
+def commit_type(title):
+    """커밋 제목의 접두어(`feat(scope)!: 제목`)를 변경 종류로 바꿉니다. 접두어가 없거나 enum 밖이면 None입니다."""
+    found = COMMIT_PREFIX.match(title)
+    return next((kind for kind in ChangeType if found and kind.value == found["type"]), None)
+
+
+def pick_change_type(kinds):
+    """섞인 종류에서 enum 순서로 앞의 것을 고릅니다. 없으면 None입니다."""
+    return min(kinds, key=list(ChangeType).index, default=None)
 
 
 def jira_title_problem(pr):

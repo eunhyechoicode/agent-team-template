@@ -902,6 +902,84 @@ class GuardTest(unittest.TestCase):
         self.assertIn("기존 테스트에서 줄이 빠졌습니다: `tests/test_a.py`. 리뷰어는", self.gh.comments[pr["number"]][-1], "새 테스트와 코드 파일은 표시하지 않습니다")
 
 
+    def commits(self, pr, *titles):
+        """PR 커밋을 둡니다. `Merge`로 시작하는 제목은 부모가 둘인 merge commit으로 둡니다."""
+        self.gh.commits[pr["number"]] = [
+            {"sha": f"{index:07d}" + "0" * 33, "commit": {"message": f"{title}\n\n본문"}, "parents": [{"sha": "p"}] * (2 if title.startswith("Merge") else 1)}
+            for index, title in enumerate(titles, 1)
+        ]
+
+    def event(self, pr, action):
+        path = self.dir / "event.json"
+        path.write_text(json.dumps({"action": action, "pull_request": pr}), encoding="utf-8")
+        subprocess.run([sys.executable, str(self.repo / "scripts/coord/events.py")], cwd=self.repo, env={**self.env, "GITHUB_EVENT_NAME": "pull_request_target", "GITHUB_EVENT_PATH": str(path)}, check=True, capture_output=True)
+        return sorted(x["name"] for x in self.gh.items[pr["number"]]["labels"])
+
+    def test_change_type_label_follows_commits(self):
+        pr = self.pull(["src/a2.py"], labels=["type:docs", "L1"])
+        pr["draft"] = True
+        self.gh.items[pr["number"]]["labels"] = list(pr["labels"])
+        self.commits(pr, "docs: 안내", "fix(gate): 빈 제목", "Merge branch 'main' into x", "test: 추가")
+        self.assertEqual(self.event(pr, "opened"), ["L1", "type:fix"], "draft도 붙이고, 섞이면 enum 순서의 앞 것, 다른 type: 라벨은 뗍니다")
+        pr["labels"] = self.gh.items[pr["number"]]["labels"]
+        self.commits(pr, "docs: 안내", "feat!: 새 검사")
+        self.assertEqual(self.event(pr, "synchronize"), ["L1", "type:feat"], "새 커밋이 오면 다시 고릅니다")
+        pr["labels"] = self.gh.items[pr["number"]]["labels"]
+        self.commits(pr, "Update readme")
+        self.assertEqual(self.event(pr, "synchronize"), ["L1", "type:feat"], "알 수 있는 종류가 없으면 그대로 둡니다")
+
+    def test_commit_prefix_outside_enum_fails_gate(self):
+        pr = self.pull(["src/a2.py"], labels=["no-ticket"])
+        self.commits(pr, "feat(gate): 검사", "Merge pull request #3 from x/y")
+        self.assertEqual(self.gate(pr), (0, ""), "merge commit은 보지 않습니다")
+        self.commits(pr, "feat: 검사", "style: 공백", "Update readme")
+        code, out = self.gate(pr)
+        self.assertEqual(code, 1, out)
+        self.assertIn("`0000002 style: 공백`", out)
+        self.assertIn("`0000003 Update readme`", out)
+        self.assertNotIn("0000001", out)
+        self.assertIn("feat, fix, refactor, docs, test, chore", out)
+        self.use(block=False)
+        self.assertEqual(self.gate(pr)[0], 1, "[guard] block과 상관없이 막습니다")
+
+
+class JiraTicketHookTest(unittest.TestCase):
+    """Jira 티켓 훅이 템플릿과 변경 종류 라벨을 검사하는지 봅니다."""
+
+    TASK = "\n".join(f"## {name}\n\n내용\n" for name in ("목표", "인수 기준", "하지 않을 일", "위험 등급", "고칠 저장소", "예상 파일", "참고"))
+    EPIC = "\n".join(f"## {name}\n\n내용\n" for name in ("목표", "인수 기준", "하지 않을 일", "참고"))
+
+    def hook(self, tool, args):
+        payload = {"tool_name": f"mcp__atlassian__{tool}", "tool_input": args}
+        result = subprocess.run([sys.executable, str(KIT / "scripts/coord/jira_ticket.py")], input=json.dumps(payload), env={**os.environ, "PYTHONDONTWRITEBYTECODE": ""}, capture_output=True, text=True)
+        return result.returncode, result.stderr
+
+    def test_create_needs_exactly_one_type_label(self):
+        task = {"issueType": "Task", "description": self.TASK}
+        self.assertEqual(self.hook("createJiraIssue", {**task, "labels": ["type:feat", "infra"]}), (0, ""))
+        self.assertEqual(self.hook("createJiraIssue", {"issueType": "Epic", "description": self.EPIC, "additional_fields": {"labels": ["type:docs"]}}), (0, ""))
+        for labels in ([], ["infra"], ["type:feat", "type:fix"], ["type:style"], ["type: feat"]):
+            for kind, text in (("Task", self.TASK), ("Epic", self.EPIC)):
+                code, err = self.hook("createJiraIssue", {"issueType": kind, "description": text, "labels": labels})
+                self.assertEqual(code, 2, f"{kind} {labels}")
+                self.assertIn("type:feat, type:fix, type:refactor, type:docs, type:test, type:chore", err)
+        code, err = self.hook("createJiraIssue", {"issueType": "Task", "description": "## 목표\n\n내용"})
+        self.assertEqual(code, 2)
+        self.assertIn("빠진 칸", err, "템플릿과 라벨 문제를 함께 알려 줍니다")
+        self.assertIn("type:feat", err)
+
+    def test_edit_checks_labels_only_when_sent(self):
+        self.assertEqual(self.hook("editJiraIssue", {"issueIdOrKey": "KAN-1", "fields": {"description": self.TASK}}), (0, ""), "라벨이 없는 기존 티켓의 description은 고칠 수 있습니다")
+        self.assertEqual(self.hook("editJiraIssue", {"issueIdOrKey": "KAN-1", "fields": {"labels": ["type:chore"]}}), (0, ""))
+        self.assertEqual(self.hook("editJiraIssue", {"issueIdOrKey": "KAN-1", "fields": {"labels": ["infra"]}})[0], 2)
+        self.assertEqual(self.hook("editJiraIssue", {"issueIdOrKey": "KAN-1", "additional_fields": {"labels": []}})[0], 2)
+
+    def test_hook_leaves_no_bytecode(self):
+        cache = KIT / "scripts/coord/__pycache__"
+        had = cache.exists()
+        self.hook("createJiraIssue", {"issueType": "Task", "description": self.TASK, "labels": ["type:feat"]})
+        self.assertEqual(cache.exists(), had, "coordlib을 불러와도 __pycache__를 만들지 않습니다")
+
 class TeamServerTest(unittest.TestCase):
     """자동 리뷰와 nightly 점검이 GitHub에 남기는 것을 봅니다. 모델은 돌리지 않고 결과 파일을 넣습니다."""
 
