@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Jira Epic과 Task의 description이 팀 템플릿의 칸을 모두 채웠는지 보는 PreToolUse 훅입니다.
-Atlassian MCP의 createJiraIssue, editJiraIssue, executeWrite 호출을 받아, 칸이 빠지거나 비어 있으면 exit 2로 막습니다.
+"""Jira Epic과 Task의 description이 팀 템플릿의 칸을 모두 채웠는지, 변경 종류 라벨 `type:<값>`이 정확히 하나인지 보는 PreToolUse 훅입니다.
+Atlassian MCP의 createJiraIssue, editJiraIssue, executeWrite 호출을 받아, 칸이 빠지거나 비어 있거나 라벨이 맞지 않으면 exit 2로 막습니다.
 템플릿과 칸별 작성법은 `.claude/skills/jira-ticket/SKILL.md`에 있습니다."""
 import html
 import json
@@ -8,7 +8,9 @@ import re
 import sys
 from enum import IntEnum, StrEnum
 
-sys.dont_write_bytecode = True
+sys.dont_write_bytecode = True  # coordlib을 불러와도 __pycache__를 남기지 않습니다
+
+from coordlib import TYPE_LABEL, ChangeType, type_label, type_labels  # noqa: E402
 
 
 class Operation(StrEnum):
@@ -51,6 +53,7 @@ class Key(StrEnum):
     FIELDS = "fields"
     ADDITIONAL_FIELDS = "additional_fields"
     CONTENT_FORMAT = "contentFormat"
+    LABELS = "labels"
 
 
 class ContentFormat(StrEnum):
@@ -152,16 +155,31 @@ def values(holders, *keys):
     return [value for holder in holders for key, value in holder.items() if str(key).casefold() in wanted]
 
 
+def label_problem(groups):
+    """라벨 목록마다 `type:` 라벨이 enum의 값 하나뿐인지 봅니다. 통과하면 None입니다."""
+    allowed = {type_label(kind) for kind in ChangeType}
+    for group in groups:
+        names = group if isinstance(group, list) else [group]
+        found = [name for name in names if isinstance(name, str) and name.startswith(TYPE_LABEL)]
+        if len(found) != 1 or found[0] not in allowed:
+            got = ", ".join(found) or "없음"
+            return f"{PREFIX} 변경 종류 라벨 `{TYPE_LABEL}<값>`이 정확히 하나 있어야 해서 막았습니다. 받은 라벨: {got}\n고를 수 있는 값: {type_labels()}. 고르는 법: {GUIDE}"
+    return None
+
+
 def review(operation, args):
-    """막을 이유를 돌려줍니다. 통과하면 None입니다. description이 여러 곳에 있으면 모두 검사합니다."""
+    """막을 이유를 돌려줍니다. 통과하면 None입니다. description이 여러 곳에 있으면 모두 검사합니다.
+    라벨은 만들 때는 항상, 고칠 때는 labels를 보낼 때만 검사합니다."""
     if operation == Operation.CREATE:
         holders = [args, mapping(args, Key.ADDITIONAL_FIELDS, operation)]
         kinds = values(holders, Key.ISSUE_TYPE, Key.ISSUE_TYPE_NAME, Key.ISSUE_TYPE_FIELD) or [Template.TASK]
         texts = values(holders, Key.DESCRIPTION) or [""]
+        tags = values(holders, Key.LABELS) or [[]]
     elif operation == Operation.EDIT:
         holders = [mapping(args, Key.FIELDS, operation), mapping(args, Key.ADDITIONAL_FIELDS, operation)]
         kinds = values(holders, Key.ISSUE_TYPE_FIELD)
         texts = values(holders, Key.DESCRIPTION)
+        tags = values(holders, Key.LABELS)
     elif WRITE_ISSUE.search(operation) and carries_description(args):
         return f"{PREFIX} {Operation.EXECUTE_WRITE}의 {operation} 작업은 {Key.DESCRIPTION}을 쓰지만 템플릿을 검사할 수 없어 막았습니다. 이슈는 {Operation.CREATE}나 {Operation.EDIT}로 만들고 고치세요."
     else:
@@ -170,11 +188,8 @@ def review(operation, args):
     if isinstance(kind, dict):
         kind = kind.get(Key.NAME)
     is_html = args.get(Key.CONTENT_FORMAT) == ContentFormat.HTML
-    for text in texts:
-        problem = check("" if text is None else text, kind, is_html)
-        if problem:
-            return problem
-    return None
+    problems = [next((p for p in (check("" if text is None else text, kind, is_html) for text in texts) if p), None), label_problem(tags)]
+    return "\n\n".join(p for p in problems if p) or None
 
 
 def check(text, kind, is_html):

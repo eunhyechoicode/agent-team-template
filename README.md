@@ -510,6 +510,7 @@ Langfuse는 공식 Docker Compose로 팀 서버에 올립니다(4코어, 16GB, 1
 | 사람 | 출시 | 태그를 올리고 결과를 본 뒤 `gh workflow run release -f publish=true --ref v1.2.3` |
 | 개발자 | "main이 움직였습니다" 알림 | `gh pr update-branch <PR 번호>` |
 | 팀리더 | `integration-check` 라벨 | 통합 검증 후 부모 이슈를 닫음 |
+| 누구나 | `type:feat` 같은 `type:` 라벨 | 변경 종류입니다(feat, fix, refactor, docs, test, chore). Jira 티켓에는 만들 때 하나를 넣고, 빠지면 `jira_ticket.py` 훅이 막습니다. PR에는 PR을 열거나(draft 포함) 커밋을 올릴 때 커밋 제목의 접두어를 보고 `events.py`가 하나를 붙입니다. 종류가 섞이면 이 순서에서 앞의 것입니다. 접두어가 이 값이 아닌 커밋이 있으면 `pr-gate`가 막습니다. 값은 `scripts/coord/coordlib.py`의 `ChangeType`이 정합니다 |
 | 개발자 | 병합 후 | `git worktree remove ../저장소-<번호>` |
 
 **자동으로 일어나는 일.** 선행 티켓이 끝나면 다음 티켓이 작업 시작 가능으로 바뀝니다. 계약 경로가 병합되면 진행 중인 모든 티켓에 `CHANGE:` 댓글이 달립니다. 계약을 바꾸는 PR에는 AI 계약 검사 댓글이 PR마다 한 번 달립니다. 매일 밤 열린 PR을 임시로 병합해 테스트하고, 기능 목록의 누락과 코드 오너가 없는 파일을 이번 주 당번에게 배정한 기록 이슈에 남깁니다. 세션을 열면 내 티켓과 변경 통지가 에이전트에게 전달됩니다. 진행 중 티켓이 60분 멈추거나 사람 리뷰가 24시간 밀리면 알립니다. 평일 아침에 사람이 볼 것을 Slack으로 한 번 모아 보내고, 볼 것이 없으면 0건이라고 보냅니다. 그래서 Slack에 아무것도 없으면 예약 실행이 돌지 않았거나 Slack 전송이 실패한 것입니다. `coordinator-watch` 실행 기록에 요약이 찍혀 있으면 실행은 돈 것이니 웹후크 설정과 `Slack 전송 실패` 줄을 확인합니다.

@@ -9,7 +9,7 @@ import urllib.error
 
 sys.dont_write_bytecode = True  # checkout에 __pycache__를 남기지 않습니다
 
-from coordlib import ACTIVE, ROOT, TICKET_LINK, GitHub, assignee, csv, git, git_ok, jira_key, jira_title_problem, labels, linked_ticket, load_config, load_owner_rules, matches, meta, notify, owners_of, signatures, status, ticket_board
+from coordlib import ACTIVE, ROOT, TICKET_LINK, TYPE_LABEL, ChangeType, GitHub, assignee, commit_type, csv, git, git_ok, jira_key, jira_title_problem, labels, linked_ticket, load_config, load_owner_rules, matches, meta, notify, owners_of, pick_change_type, signatures, status, ticket_board, type_label
 
 GUARD_OK = "guard-ok"
 TESTS = "tests/**, test/**, **/test_*, **/*_test.*, **/*.test.*, **/*.spec.*"
@@ -212,8 +212,37 @@ def coordinator_ticket(gh, number):
     return issue if meta(issue) else None
 
 
+def pr_commits(gh, pr):
+    """PR 커밋의 (짧은 SHA, 제목)입니다. merge commit은 뺍니다."""
+    rows = gh.pages(f"pulls/{pr['number']}/commits")
+    return [(c["sha"][:7], c["commit"]["message"].split("\n", 1)[0]) for c in rows if len(c.get("parents") or []) < 2]
+
+
+def label_change_type(gh, pr):
+    """커밋 제목의 접두어로 `type:` 라벨 하나를 붙이고 다른 `type:` 라벨은 뗍니다. 알 수 있는 종류가 없으면 그대로 둡니다."""
+    kind = pick_change_type([k for k in (commit_type(title) for _, title in pr_commits(gh, pr)) if k])
+    if kind is None:
+        return
+    want, have = type_label(kind), labels(pr)
+    for name in have:
+        if name.startswith(TYPE_LABEL) and name != want:
+            gh.remove_label(pr["number"], name)
+    if want not in have:
+        gh.add_label(pr["number"], want)
+
+
+def commit_type_problem(gh, pr):
+    """커밋 제목의 접두어가 변경 종류가 아니면 그 커밋과 허용 값을 돌려줍니다."""
+    bad = [f"`{sha} {title}`" for sha, title in pr_commits(gh, pr) if commit_type(title) is None]
+    if not bad:
+        return None
+    return f"커밋 제목은 `<종류>: 제목` 형식으로 씁니다. 허용 값: {', '.join(k.value for k in ChangeType)}. 고칠 커밋: {', '.join(bad[:8])}"
+
+
 def on_pull_request(gh, cfg, event):
     action, pr = event["action"], event["pull_request"]
+    if action in ("opened", "synchronize"):
+        label_change_type(gh, pr)
     board = ticket_board(gh, cfg)
     number = linked_ticket(pr)
     ticket = coordinator_ticket(board, number) if number else None
@@ -239,12 +268,13 @@ def pr_gate(gh, cfg, event):
     if not number and not jira_key(pr) and "no-ticket" not in labels(pr):
         print("PR 본문의 `Closes #번호`, 브랜치 이름의 번호, 또는 브랜치 이름이나 PR 제목의 Jira 티켓 키로 티켓을 연결하세요. 티켓이 필요 없으면 `no-ticket` 라벨을 붙입니다.")
         return 1
-    # 티켓 연결처럼 [guard] block과 상관없이 막습니다. draft는 Ready로 바꿀 때 다시 봅니다.
+    # 제목과 커밋 접두어는 티켓 연결처럼 [guard] block과 상관없이 막습니다. 제목은 draft면 Ready로 바꿀 때 다시 봅니다.
     title_problem = None if "no-ticket" in labels(pr) or pr.get("draft") else jira_title_problem(pr)
+    blocking = [p for p in (title_problem, commit_type_problem(gh, pr)) if p]
     ticket = coordinator_ticket(ticket_board(gh, cfg), number) if number else None
     problems = guard_problems(gh, cfg, pr, ticket)
-    if title_problem:
-        print("\n".join([title_problem, *(f"- {p}" for p in problems)]))
+    if blocking:
+        print("\n".join([*blocking, *(f"- {p}" for p in problems)]))
         return 1
     if not problems:
         return 0

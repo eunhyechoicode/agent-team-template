@@ -10,6 +10,20 @@ Epic과 Task의 description은 아래 템플릿을 따릅니다. `scripts/coord/
 - 칸 제목은 아래 제목 줄 그대로 씁니다. HTML로 보낼 때는 `contentFormat: html`과 `<h2>목표</h2>`처럼 씁니다.
 - description을 고칠 때는 모든 칸을 다시 보냅니다. 훅은 칸 제목을 보고 Epic인지 Task인지 판단합니다. `fields.issuetype`은 이슈 유형을 실제로 바꾸므로 템플릿을 알리려고 보내지 않습니다.
 - 칸 안을 하위 제목(`###`)으로 나눠도 됩니다. 칸은 같거나 더 높은 단계의 제목에서 끝납니다.
+- Epic과 Task 모두 아래 "변경 종류 라벨" 하나를 `labels`에 넣습니다.
+
+## 변경 종류 라벨
+
+`labels`에 `type:<값>` 라벨을 정확히 하나 넣습니다. 훅은 `createJiraIssue`는 항상, `editJiraIssue`는 `labels`를 보낼 때만 검사합니다. `editJiraIssue`의 `labels`는 목록 전체를 바꾸므로 기존 라벨도 함께 보냅니다. 값 목록은 `scripts/coord/coordlib.py`의 `ChangeType`이 정합니다. 여러 종류가 섞이면 이 목록에서 앞의 것을 고릅니다.
+
+- `type:feat`: 사용자가 쓸 수 있는 기능이나 검사가 새로 생깁니다.
+- `type:fix`: 기대와 다르게 동작하던 것을 고칩니다.
+- `type:refactor`: 동작은 그대로 두고 코드 구조만 바꿉니다.
+- `type:docs`: 문서만 바꿉니다.
+- `type:test`: 테스트만 더하거나 고칩니다.
+- `type:chore`: 빌드, 설정, 의존성처럼 제품 동작과 상관없는 일입니다.
+
+PR의 `type:` 라벨은 커밋 제목의 접두어(`feat: 제목`)를 보고 `events.py`가 붙입니다. 그러니 커밋 접두어를 티켓 라벨과 맞춰 씁니다.
 
 ## 티켓 쓰기 전 조사
 

@@ -18,6 +18,7 @@ class State:
         self.comments = {}
         self.comment_by = {}  # (번호, 순서)마다 댓글을 단 로그인입니다. 테스트가 직접 넣은 댓글은 팀원 lead가 단 것으로 봅니다.
         self.files = {}
+        self.commits = {}  # PR마다 커밋 목록입니다. 실제 응답처럼 sha, commit.message, parents를 둡니다.
         self.reviews = {}
         self.review_comments = {}
         self.events = {}
@@ -240,6 +241,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"sha": "f" * 40, "merged": True, "message": "Pull Request successfully merged"})
         if parts[2] == "files":
             return self._send(200, s.files.get(number, []))
+        if parts[2] == "commits":
+            return self._send(200, s.commits.get(number, []))
         if parts[2] == "comments":
             return self._send(200, s.review_comments.get(number, []))
         if parts[2] == "reviews":
