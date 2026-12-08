@@ -20,6 +20,7 @@ ROOT = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path(__file__).resolve().par
 HOME = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 OFFICIAL = "claude-plugins-official"
 PYRIGHT = "pyright-lsp@claude-plugins-official"
+NOTES = []  # 사용자에게 보일 안내입니다. SessionStart의 일반 stdout은 Claude에게만 가므로 main()이 systemMessage로 한 번에 냅니다
 DEADLINE = time.monotonic() + 100  # 훅 제한 시간(120초)보다 먼저 끝내야 finally가 settings.json을 되돌립니다
 
 
@@ -168,18 +169,25 @@ def check_pyright():
     bin_dir = output("uv", "tool", "dir", "--bin")
     if not bin_dir or bin_dir not in os.environ.get("PATH", "").split(os.pathsep):
         hint += " && uv tool update-shell"
-    print(f"[pyright] .tool-versions의 pyright {want}이 필요합니다(지금: {have or '없음'}). 설치: {hint}. 설치한 뒤 새 터미널에서 Claude Code를 다시 엽니다")
+    NOTES.append(f"[pyright] .tool-versions의 pyright {want}이 필요합니다(지금: {have or '없음'}). 설치: {hint}. 설치한 뒤 새 터미널에서 Claude Code를 다시 엽니다")
 
 
 def main():
     if os.environ.get("CI") or os.environ.get("COORD_NO_PLUGINS") == "1":
         return
     check_pyright()
+    install_missing()
+    if NOTES:
+        text = "\n".join(NOTES)
+        print(json.dumps({"systemMessage": text, "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}, ensure_ascii=False))
+
+
+def install_missing():
     if not [name for name in enabled() if name not in installed()]:
         return
     lock = locked()
     if lock is None:
-        print("[플러그인] 다른 세션이 설치 중이라 건너뜁니다. 다음 세션에서 다시 확인합니다")
+        NOTES.append("[플러그인] 다른 세션이 설치 중이라 건너뜁니다. 다음 세션에서 다시 확인합니다")
         return
     with lock:
         run()
@@ -191,17 +199,17 @@ def run():
     missing = [name for name in enabled() if name not in have]
     for name in missing:
         if not valid(r"[A-Za-z0-9._-]+@[A-Za-z0-9._-]+", name):
-            print(f"[플러그인] {name!r}: 이름이 <이름>@<마켓> 형식이 아니라 건너뜁니다")
+            NOTES.append(f"[플러그인] {name!r}: 이름이 <이름>@<마켓> 형식이 아니라 건너뜁니다")
             continue
         market = markets.get(name.partition("@")[2]) if isinstance(markets, dict) else None
         if name.partition("@")[2] != OFFICIAL and not source(market):
-            print(f"[플러그인] {name}: extraKnownMarketplaces에 커밋 SHA로 고정한 GitHub 출처가 없어 건너뜁니다")
+            NOTES.append(f"[플러그인] {name}: extraKnownMarketplaces에 커밋 SHA로 고정한 GitHub 출처가 없어 건너뜁니다")
             continue
         try:
             install(name, market)
-            print(f"[플러그인] {name} 설치를 마쳤습니다. `/reload-plugins`를 실행하거나 새 세션을 열면 쓸 수 있습니다")
+            NOTES.append(f"[플러그인] {name} 설치를 마쳤습니다. `/reload-plugins`를 실행하거나 새 세션을 열면 쓸 수 있습니다")
         except (OSError, RuntimeError, subprocess.SubprocessError) as e:
-            print(f"[플러그인] {name} 설치 실패: {e}. 직접 설치: " + " && ".join("claude plugin " + " ".join(args) for args in commands(name, market)))
+            NOTES.append(f"[플러그인] {name} 설치 실패: {e}. 직접 설치: " + " && ".join("claude plugin " + " ".join(args) for args in commands(name, market)))
 
 
 if __name__ == "__main__":
