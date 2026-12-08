@@ -1027,9 +1027,10 @@ class TeamServerTest(unittest.TestCase):
         self.run_script("watch.py")
         self.assertIn("review-nudged", {x["name"] for x in self.gh.items[number]["labels"]})
 
-    def test_digest_only_when_someone_must_act(self):
+    def test_digest_always_reports_even_zero(self):
         self.run_script("watch.py", "--digest")
-        self.assertEqual(self.gh.slack, [], "볼 것이 없으면 보내지 않습니다")
+        self.assertEqual(self.gh.slack, ["사람이 볼 것 0건"], "볼 것이 없어도 머리글 한 줄만 보냅니다")
+        self.gh.slack.clear()
         self.gh.create_issue({"title": "질문 있음", "body": "", "labels": ["status:question"]})
         self.gh.create_issue({"title": "진행 중", "body": "", "labels": ["status:in-progress"]})
         pr = self.pull(labels=["needs-human"])
