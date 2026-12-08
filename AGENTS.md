@@ -9,9 +9,10 @@
 - 인수 기준에 없는 일을 발견하면 고치지 말고 댓글로 알립니다.
 
 ## Jira
-- 사이트는 `JIRA_SITE_URL`, 프로젝트는 `JIRA_PROJECT_KEY`입니다. 티켓은 이 사이트의 이 프로젝트에만 만듭니다. 로그인한 계정에 다른 사이트나 프로젝트가 보여도 쓰지 않습니다.
+- 사이트와 프로젝트는 GitHub 저장소 변수 `JIRA_SITE_URL`, `JIRA_PROJECT_KEY`의 값입니다. `gh variable get JIRA_SITE_URL`, `gh variable get JIRA_PROJECT_KEY`로 읽습니다. 티켓은 이 사이트의 이 프로젝트에만 만듭니다. 로그인한 계정에 다른 사이트나 프로젝트가 보여도 쓰지 않습니다. 다른 곳에 만들려 하면 훅이 막습니다.
+- 이 값을 파일이나 `.env`에 복사하지 않습니다.
 - Atlassian MCP는 각자 자기 계정으로 로그인합니다. 토큰을 파일이나 `.env`에 적거나 다른 사람과 나눠 쓰지 않습니다.
-- 브랜치 이름과 PR 제목에 티켓 키(예: `JIRA_PROJECT_KEY-41`)를 넣습니다. GitHub for Atlassian 앱이 이 키로 PR을 티켓에 붙입니다. PR 제목은 `JIRA_PROJECT_KEY-41: 제목` 형식으로 씁니다.
+- 브랜치 이름과 PR 제목에 티켓 키(`JIRA_PROJECT_KEY`가 `PRJ`이면 `PRJ-41`)를 넣습니다. GitHub for Atlassian 앱이 이 키로 PR을 티켓에 붙입니다. PR 제목은 `PRJ-41: 제목` 형식으로 씁니다.
 - Jira는 `.mcp.json`의 Atlassian 공식 MCP v2로만 다룹니다. 다른 버전(v1)의 Atlassian 연결은 각자 `/mcp`에서 끕니다.
 - Epic과 Task는 `.claude/skills/jira-ticket/SKILL.md`의 템플릿을 지킵니다. 칸이 빠지면 훅이 막습니다.
 - 개인 설정(`settings.local.json` 등)으로 이 훅을 끄지 않습니다.

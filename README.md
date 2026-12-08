@@ -33,10 +33,8 @@
 | placeholder | 파일 | 넣을 값 |
 |---|---|---|
 | `YOUR_GITHUB_LOGIN` | `.coord/config.ini`, `.github/CODEOWNERS` | 팀원의 GitHub 로그인. `members`, `approvers`는 쉼표로 여러 명 |
-| `JIRA_SITE_URL` | `AGENTS.md` | Jira 사이트 주소. 예: `https://your-team.atlassian.net` |
-| `JIRA_PROJECT_KEY` | `AGENTS.md` | Jira 프로젝트 키. 예: `PRJ` |
 
-토큰과 로그인은 어떤 파일에도 넣지 않습니다. Jira는 각자 Atlassian MCP에 자기 계정으로, GitHub는 `gh auth login`으로 로그인합니다. CI의 키는 GitHub 시크릿으로만 넣습니다(아래 "GitHub 시크릿과 변수"). placeholder가 남아 있으면 `bootstrap.sh`가 멈춥니다.
+토큰과 로그인은 어떤 파일에도 넣지 않습니다. Jira는 각자 Atlassian MCP에 자기 계정으로, GitHub는 `gh auth login`으로 로그인합니다. CI의 키는 GitHub 시크릿으로만 넣습니다(아래 "GitHub 시크릿과 변수"). Jira 사이트와 프로젝트는 파일이 아니라 저장소 변수 `JIRA_SITE_URL`, `JIRA_PROJECT_KEY`에만 넣습니다(`.env.variables.example`). placeholder가 남아 있거나 이 두 변수가 비어 있으면 `bootstrap.sh`가 멈춥니다.
 
 **1. 파일을 저장소 루트에 복사합니다.** 같은 이름의 파일을 덮어쓰므로 `.claude/settings.json`, `.gitattributes`, `.github/pull_request_template.md`가 이미 있으면 내용을 합쳐 넣습니다.
 
@@ -61,7 +59,17 @@ cp coordinator-kit/examples/ci.yml coordinator-kit/examples/after-merge.yml coor
 
 **3. PR로 병합합니다.** 워크플로는 기본 브랜치에 있어야 실행됩니다.
 
-**4. 라벨, environment(키를 두는 곳), Actions 정책, 브랜치 보호 규칙, 워크플로 보호 규칙을 만듭니다.** 저장소 관리자 권한이 필요합니다. Actions 정책은 `.coord/actions-policy.json`에 적힌 이벤트로만 워크플로가 돌게 합니다. 공개 저장소는 이 정책이 없으면 GitHub가 `pull_request_target`을 막아 리뷰와 분류 워크플로가 돌지 않습니다. 워크플로에 새 이벤트를 쓰면 이 파일에도 넣습니다. 처음 한 번은 `bootstrap.sh`가 만들고, 그 뒤에는 이 파일이 main에 병합될 때 `actions-policy` 워크플로가 `admin` environment의 `COORD_ADMIN_TOKEN`으로 적용합니다. 먼저 인자 없이 돌려 명령을 확인합니다.
+**4. Jira 저장소 변수를 넣고 라벨, environment(키를 두는 곳), Actions 정책, 브랜치 보호 규칙, 워크플로 보호 규칙을 만듭니다.** 먼저 티켓을 만들 Jira 사이트와 프로젝트를 저장소 변수에 넣습니다. 비어 있으면 `bootstrap.sh`가 멈추고, Jira 티켓 훅이 이슈 생성을 막습니다. environment가 필요 없는 값이라 아래 "GitHub 시크릿과 변수"보다 먼저 넣습니다.
+
+```bash
+gh variable set JIRA_SITE_URL --body 'https://your-team.atlassian.net'
+```
+
+```bash
+gh variable set JIRA_PROJECT_KEY --body 'PRJ'
+```
+
+그 다음 `bootstrap.sh`를 돌립니다. 저장소 관리자 권한이 필요합니다. Actions 정책은 `.coord/actions-policy.json`에 적힌 이벤트로만 워크플로가 돌게 합니다. 공개 저장소는 이 정책이 없으면 GitHub가 `pull_request_target`을 막아 리뷰와 분류 워크플로가 돌지 않습니다. 워크플로에 새 이벤트를 쓰면 이 파일에도 넣습니다. 처음 한 번은 `bootstrap.sh`가 만들고, 그 뒤에는 이 파일이 main에 병합될 때 `actions-policy` 워크플로가 `admin` environment의 `COORD_ADMIN_TOKEN`으로 적용합니다. 먼저 인자 없이 돌려 명령을 확인합니다.
 
 ```bash
 scripts/coord/bootstrap.sh
@@ -87,7 +95,7 @@ gh workflow disable coordinator-plan
 
 ## GitHub 시크릿과 변수
 
-워크플로가 읽는 시크릿과 변수는 저장소 루트의 `.env.secrets.example`과 `.env.variables.example`에 모두 있습니다. 줄마다 꼭 필요한지, 비었을 때 어떻게 되는지, 어느 단계에서 쓰는지, 값을 어디서 얻는지 적었습니다. 값은 로컬 `.env`가 아니라 GitHub 설정에 들어갑니다. 설치 4번에서 `team-key` environment를 만든 뒤 진행합니다.
+워크플로가 읽는 시크릿과 변수는 저장소 루트의 `.env.secrets.example`과 `.env.variables.example`에 모두 있습니다. 줄마다 꼭 필요한지, 비었을 때 어떻게 되는지, 어느 단계에서 쓰는지, 값을 어디서 얻는지 적었습니다. 값은 로컬 `.env`가 아니라 GitHub 설정에 들어갑니다. 설치 4번에서 `team-key` environment를 만든 뒤 진행합니다. Jira 변수 두 개는 설치 4번에서 이미 넣었습니다.
 
 **1. 복사해서 지금 단계에 필요한 줄만 채웁니다.** 채운 파일은 git에 올라가지 않습니다. 값은 항상 `KEY='값'`처럼 작은따옴표로 감쌉니다. 따옴표가 없거나 큰따옴표면 `gh`가 `$VAR`를 내 셸 환경의 값으로 바꾸고, 따옴표가 없으면 ` #` 뒤를 주석으로 버립니다.
 
