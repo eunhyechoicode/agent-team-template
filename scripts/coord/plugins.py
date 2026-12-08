@@ -2,11 +2,13 @@
 """`.claude/settings.json`의 `enabledPlugins` 중 설치되지 않은 플러그인을 설치하는 SessionStart 훅입니다.
 저장소의 `enabledPlugins`만으로는 설치되지 않아 이 훅이 대신 `claude plugin install`을 부릅니다.
 공식 마켓(`claude-plugins-official`)은 CLI가 커밋 SHA 고정을 거부하므로 고정 없이 등록합니다.
+pyright-lsp가 켜져 있으면 `.tool-versions`의 pyright가 PATH에 있는지 보고, 없거나 버전이 다르면 설치 명령을 안내합니다.
 `CI`가 있거나 `COORD_NO_PLUGINS=1`이면 아무것도 하지 않습니다."""
 import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -17,6 +19,7 @@ sys.dont_write_bytecode = True  # checkout에 __pycache__를 남기지 않습니
 ROOT = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path(__file__).resolve().parents[2])
 HOME = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 OFFICIAL = "claude-plugins-official"
+PYRIGHT = "pyright-lsp@claude-plugins-official"
 DEADLINE = time.monotonic() + 100  # 훅 제한 시간(120초)보다 먼저 끝내야 finally가 settings.json을 되돌립니다
 
 
@@ -129,9 +132,49 @@ def locked():
             time.sleep(0.5)
 
 
+def pinned(tool):
+    """`.tool-versions`에 적힌 도구 버전입니다. 없으면 None입니다."""
+    try:
+        lines = (ROOT / ".tool-versions").read_text().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        parts = line.partition("#")[0].split()
+        if len(parts) >= 2 and parts[0] == tool:
+            return parts[1]
+    return None
+
+
+def output(*args):
+    """명령의 표준 출력입니다. 명령이 없거나 실패하면 None입니다."""
+    try:
+        done = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def check_pyright():
+    """pyright-lsp는 PATH의 `pyright-langserver`를 띄웁니다. 없으면 코드 작업 중에야 실패하므로 세션 시작에 알립니다.
+    설치는 하지 않고 명령만 안내합니다. asdf에는 pyright 플러그인이 없어 `asdf install`이 설치하지 않습니다."""
+    want = pinned("pyright")
+    if not want or PYRIGHT not in enabled():
+        return
+    found = shutil.which("pyright-langserver") and output("pyright", "--version")
+    have = found.removeprefix("pyright ") if found else None
+    if have == want:
+        return
+    hint = f"uv tool install pyright=={want}"
+    bin_dir = output("uv", "tool", "dir", "--bin")
+    if not bin_dir or bin_dir not in os.environ.get("PATH", "").split(os.pathsep):
+        hint += " && uv tool update-shell"
+    print(f"[pyright] .tool-versions의 pyright {want}이 필요합니다(지금: {have or '없음'}). 설치: {hint}. 설치한 뒤 새 터미널에서 Claude Code를 다시 엽니다")
+
+
 def main():
     if os.environ.get("CI") or os.environ.get("COORD_NO_PLUGINS") == "1":
         return
+    check_pyright()
     if not [name for name in enabled() if name not in installed()]:
         return
     lock = locked()
