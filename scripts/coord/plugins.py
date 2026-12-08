@@ -158,7 +158,7 @@ def check_pyright():
     """pyright-lsp는 PATH의 `pyright-langserver`를 띄웁니다. 없으면 코드 작업 중에야 실패하므로 세션 시작에 알립니다.
     설치는 하지 않고 명령만 안내합니다. asdf에는 pyright 플러그인이 없어 `asdf install`이 설치하지 않습니다."""
     want = pinned("pyright")
-    if not want or PYRIGHT not in enabled():
+    if not valid(r"[0-9][0-9A-Za-z.+-]*", want) or PYRIGHT not in enabled():  # 안내 명령에 넣는 값이라 버전 형식만 받습니다
         return
     found = shutil.which("pyright-langserver") and output("pyright", "--version")
     have = found.removeprefix("pyright ") if found else None
