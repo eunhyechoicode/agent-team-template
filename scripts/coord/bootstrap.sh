@@ -20,7 +20,7 @@ if left="$(git grep -nE 'YOUR_GITHUB_LOGIN' -- .coord/config.ini .github/CODEOWN
   exit 1
 fi
 # Jira 사이트와 프로젝트는 저장소 변수에만 둡니다. 비어 있으면 Jira 훅과 pr-gate가 티켓을 확인할 수 없으므로 멈춥니다.
-if ! variables="$(gh variable list --json name,value --jq '.[] | select(.value != "") | .name')"; then
+if ! variables="$(gh variable list --json name,value --jq '.[] | select((.value | gsub("\\s"; "")) != "") | .name')"; then
   echo "저장소 변수를 읽지 못했습니다. gh auth status로 로그인과 권한을 확인해 주세요." >&2
   exit 1
 fi

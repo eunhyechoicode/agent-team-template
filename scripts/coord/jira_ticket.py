@@ -9,7 +9,6 @@ import re
 import subprocess
 import sys
 import urllib.parse
-import urllib.request
 from enum import IntEnum, StrEnum
 
 sys.dont_write_bytecode = True  # coordlib을 불러와도 __pycache__를 남기지 않습니다
@@ -83,9 +82,7 @@ COMMENT = re.compile(r"<!--.*?-->", re.S)
 MEDIA = re.compile(r"<(?:img|video|audio|object|embed|iframe)\b|<a\b[^>]*\bhref\s*=", re.I)
 WRITE_ISSUE = re.compile(r"(create|edit|update).*issue", re.I)
 CREATE_ISSUE = re.compile(r"create\w*issues?$", re.I)
-UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 SITE_SUFFIX = ".atlassian.net"
-TENANT_INFO = "https://{host}/_edge/tenant_info"
 
 
 class Variable(StrEnum):
@@ -98,6 +95,8 @@ class Target(StrEnum):
     """createJiraIssue에서 사이트와 프로젝트를 가리키는 인자입니다."""
     CLOUD_ID = "cloudId"
     PROJECT_KEY = "projectKey"
+    PROJECT = "project"
+    KEY = "key"
 
 
 class Malformed(Exception):
@@ -128,8 +127,8 @@ def call(payload):
         if not isinstance(name, str) or not name:
             raise Malformed(f"{Operation.EXECUTE_WRITE}에 작업 이름({Key.NAME})이 없습니다. discover가 돌려준 작업 이름을 넣으세요.")
         inputs = mapping(args, Key.INPUTS, Operation.EXECUTE_WRITE)
-        # executeWrite는 cloudId를 inputs 밖에 받습니다. 사이트 검사가 같은 자리에서 읽도록 옮겨 둡니다.
-        return name, {Target.CLOUD_ID: args.get(Target.CLOUD_ID), **inputs}
+        # executeWrite는 inputs 밖의 cloudId로 사이트를 정합니다. inputs 안의 값이 덮어쓰지 못하게 마지막에 둡니다.
+        return name, {**inputs, Target.CLOUD_ID: args.get(Target.CLOUD_ID)}
     return operation, args
 
 
@@ -202,7 +201,10 @@ def repository_variables():
     if found.returncode != 0:
         reason = found.stderr.strip() or f"gh 종료 코드 {found.returncode}"
         raise Blocked(f"{PREFIX} 저장소 변수를 읽지 못해 막았습니다({reason}). `gh auth status`로 로그인을 확인하고, 이 저장소에 쓰기 권한이 없으면 담당자에게 요청하세요.")
-    variables = {item.get("name"): str(item.get("value", "")).strip() for item in json.loads(found.stdout or "[]")}
+    try:
+        variables = {item.get("name"): str(item.get("value", "")).strip() for item in json.loads(found.stdout or "[]")}
+    except (ValueError, AttributeError) as error:
+        raise Blocked(f"{PREFIX} gh가 저장소 변수를 알 수 없는 모양으로 돌려줘 막았습니다({error}). `gh --version`으로 gh를 최신으로 맞추세요.")
     empty = [name for name in Variable if not variables.get(name)]
     if empty:
         raise Blocked(f"{PREFIX} 저장소 변수 {', '.join(empty)}가 비어 있어 막았습니다. 팀리더가 `gh variable set`으로 등록해야 합니다(.env.variables.example).")
@@ -216,28 +218,19 @@ def host_of(site):
     return host if "." in host else f"{host}{SITE_SUFFIX}"
 
 
-def cloud_id_of(host):
-    """사이트의 cloudId를 Atlassian의 공개 주소에서 읽습니다. 인증이 필요 없습니다."""
-    try:
-        with urllib.request.urlopen(TENANT_INFO.format(host=host), timeout=5) as response:
-            return str(json.load(response).get(Target.CLOUD_ID, "")).lower()
-    except (OSError, ValueError) as error:
-        raise Blocked(f"{PREFIX} {host}의 cloudId를 확인하지 못해 막았습니다({error}). {Target.CLOUD_ID}에 UUID 대신 사이트 호스트 이름({host})을 넣어 다시 보내세요.")
-
-
 def target_problem(args):
     """이슈를 만들 사이트와 프로젝트가 저장소 변수와 같은지 봅니다. 통과하면 None입니다."""
     site, project = repository_variables()
     host = host_of(site)
     cloud = str(args.get(Target.CLOUD_ID) or "").strip()
-    key = str(args.get(Target.PROJECT_KEY) or "").strip()
-    if not cloud:
-        return f"{PREFIX} {Target.CLOUD_ID}가 없어 사이트를 확인하지 못해 막았습니다. {host}를 넣으세요."
-    same_site = cloud.lower() == cloud_id_of(host) if UUID.match(cloud) else host_of(cloud) == host
-    if not same_site:
-        return f"{PREFIX} 저장소 변수 {Variable.SITE}({host})가 아닌 사이트({cloud})에 이슈를 만들려 해 막았습니다. 티켓은 {host}에만 만듭니다."
-    if key.upper() != project.upper():
-        return f"{PREFIX} 저장소 변수 {Variable.PROJECT}({project})가 아닌 프로젝트({key or '없음'})에 이슈를 만들려 해 막았습니다. {Target.PROJECT_KEY}에 {project}를 넣으세요."
+    if not cloud or host_of(cloud) != host:
+        return f"{PREFIX} 사이트({cloud or '없음'})가 저장소 변수 {Variable.SITE}({host})와 달라 막았습니다. {Target.CLOUD_ID}에는 UUID가 아니라 호스트 이름 {host}를 넣으세요."
+    # additional_fields의 project도 프로젝트를 정할 수 있으므로 함께 봅니다.
+    keys = [args.get(Target.PROJECT_KEY)] + values([mapping(args, Key.ADDITIONAL_FIELDS, Operation.CREATE)], Target.PROJECT_KEY, Target.PROJECT)
+    keys = [key.get(Target.KEY) if isinstance(key, dict) else key for key in keys]
+    wrong = [str(key or "없음") for key in keys if str(key or "").strip().upper() != project.upper()]
+    if wrong:
+        return f"{PREFIX} 저장소 변수 {Variable.PROJECT}({project})가 아닌 프로젝트({', '.join(wrong)})에 이슈를 만들려 해 막았습니다. {Target.PROJECT_KEY}에 {project}를 넣으세요."
     return None
 
 
