@@ -1,6 +1,6 @@
 ---
 name: jira-ticket
-description: Jira Epic이나 Task를 만들거나 description을 고칠 때(createJiraIssue, editJiraIssue) 지킬 팀 템플릿과 칸별 작성법
+description: Jira Epic이나 Task를 만들거나 description을 고치기로 했을 때, 조사를 시작하기 전에 읽습니다. 티켓 쓰기 전 조사와 팀 템플릿, 칸별 작성법(createJiraIssue, editJiraIssue)
 ---
 
 Epic과 Task의 description은 아래 템플릿을 따릅니다. `scripts/coord/jira_ticket.py` 훅이 칸이 빠지거나 비어 있는 호출을 막습니다. Epic이 아닌 유형(Story, Bug 등)은 Task 템플릿을 씁니다.
@@ -10,6 +10,14 @@ Epic과 Task의 description은 아래 템플릿을 따릅니다. `scripts/coord/
 - 칸 제목은 아래 제목 줄 그대로 씁니다. HTML로 보낼 때는 `contentFormat: html`과 `<h2>목표</h2>`처럼 씁니다.
 - description을 고칠 때는 모든 칸을 다시 보냅니다. 훅은 칸 제목을 보고 Epic인지 Task인지 판단합니다. `fields.issuetype`은 이슈 유형을 실제로 바꾸므로 템플릿을 알리려고 보내지 않습니다.
 - 칸 안을 하위 제목(`###`)으로 나눠도 됩니다. 칸은 같거나 더 높은 단계의 제목에서 끝납니다.
+
+## 티켓 쓰기 전 조사
+
+티켓을 만들기 전에 아래 세 가지를 마칩니다. Epic은 3번만 합니다.
+
+1. 바꿀 파일을 읽거나 실행하는 곳(훅, 스크립트, 테스트, 문서)을 모두 찾습니다. 경로와 파일 이름 둘 다로 `git grep`하고 해당 줄을 읽습니다.
+2. 핵심 동작을 임시 환경(scratchpad의 임시 저장소 등)에서 한 번 실제로 실행합니다. 사용자 설정이나 외부 서비스에 쓰는 동작처럼 격리할 수 없으면 실행하지 않고 그 이유를 적습니다.
+3. "참고" 칸에 확인한 것과 확인하지 못한 것을 `파일:줄`이나 실행한 명령과 함께 적습니다. 확인하지 못한 가정에 따라 예상 파일이나 방법이 달라질 수 있으면, 티켓을 만들지 않고 먼저 확인하거나 사용자에게 묻습니다.
 
 ## Epic
 
@@ -49,4 +57,4 @@ Epic과 Task의 description은 아래 템플릿을 따릅니다. `scripts/coord/
 - 위험 등급: L0~L3 중 하나와 이유 한 줄. 정의는 `.coord/plan_prompt.md`의 "결합 수준"을 따릅니다(L0 한 모듈 안, L1 하위 호환 추가, L2 핵심 구조나 여러 모듈의 가정 변경, L3 인증·보안·저장 형식·마이그레이션·불변식·호환 깨짐). L2 이상은 구현 전에 `docs/design/` 설계 문서가 필요합니다.
 - 고칠 저장소: GitHub `owner/repo`.
 - 예상 파일: 고칠 파일의 저장소 기준 경로. 계약 파일(`.coord/config.ini`의 `[contract]`, `lab/contracts/`)과 `[hot_modules]` 묶음은 여기에 적어야 고칠 수 있습니다.
-- 참고: 관련 티켓, 설계 문서, 링크. 없으면 "없음".
+- 참고: 확인한 것과 확인하지 못한 것(위 "티켓 쓰기 전 조사"), 관련 티켓, 설계 문서, 링크.
