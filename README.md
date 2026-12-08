@@ -33,10 +33,8 @@
 | placeholder | 파일 | 넣을 값 |
 |---|---|---|
 | `YOUR_GITHUB_LOGIN` | `.coord/config.ini`, `.github/CODEOWNERS` | 팀원의 GitHub 로그인. `members`, `approvers`는 쉼표로 여러 명 |
-| `JIRA_SITE_URL` | `AGENTS.md` | Jira 사이트 주소. 예: `https://your-team.atlassian.net` |
-| `JIRA_PROJECT_KEY` | `AGENTS.md` | Jira 프로젝트 키. 예: `PRJ` |
 
-토큰과 로그인은 어떤 파일에도 넣지 않습니다. Jira는 각자 Atlassian MCP에 자기 계정으로, GitHub는 `gh auth login`으로 로그인합니다. CI의 키는 GitHub 시크릿으로만 넣습니다(아래 "GitHub 시크릿과 변수"). placeholder가 남아 있으면 `bootstrap.sh`가 멈춥니다.
+토큰과 로그인은 어떤 파일에도 넣지 않습니다. Jira는 각자 Atlassian MCP에 자기 계정으로, GitHub는 `gh auth login`으로 로그인합니다. CI의 키는 GitHub 시크릿으로만 넣습니다(아래 "GitHub 시크릿과 변수"). Jira 사이트와 프로젝트는 파일이 아니라 저장소 변수 `JIRA_SITE_URL`, `JIRA_PROJECT_KEY`에만 넣습니다(`.env.variables.example`). placeholder가 남아 있거나 이 두 변수가 비어 있으면 `bootstrap.sh`가 멈춥니다.
 
 **1. 파일을 저장소 루트에 복사합니다.** 같은 이름의 파일을 덮어쓰므로 `.claude/settings.json`, `.gitattributes`, `.github/pull_request_template.md`가 이미 있으면 내용을 합쳐 넣습니다.
 

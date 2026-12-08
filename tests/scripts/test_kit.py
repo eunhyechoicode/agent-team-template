@@ -949,9 +949,27 @@ class JiraTicketHookTest(unittest.TestCase):
     TASK = "\n".join(f"## {name}\n\n내용\n" for name in ("목표", "인수 기준", "하지 않을 일", "위험 등급", "고칠 저장소", "예상 파일", "참고"))
     EPIC = "\n".join(f"## {name}\n\n내용\n" for name in ("목표", "인수 기준", "하지 않을 일", "참고"))
 
+    SITE = {"cloudId": "your-team.atlassian.net", "projectKey": "PRJ"}
+
+    @classmethod
+    def setUpClass(cls):
+        """훅이 저장소 변수를 읽는 gh를 가짜로 바꿉니다."""
+        cls.tools = Path(tempfile.mkdtemp())
+        gh = cls.tools / "gh"
+        variables = json.dumps([{"name": "JIRA_SITE_URL", "value": "https://your-team.atlassian.net"}, {"name": "JIRA_PROJECT_KEY", "value": "PRJ"}])
+        gh.write_text(f"#!/bin/sh\necho '{variables}'\n", encoding="utf-8")
+        gh.chmod(0o755)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tools, True)
+
     def hook(self, tool, args):
+        if tool == "createJiraIssue":
+            args = {**self.SITE, **args}
         payload = {"tool_name": f"mcp__atlassian__{tool}", "tool_input": args}
-        result = subprocess.run([sys.executable, str(KIT / "scripts/coord/jira_ticket.py")], input=json.dumps(payload), env={**os.environ, "PYTHONDONTWRITEBYTECODE": ""}, capture_output=True, text=True)
+        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "", "PATH": f"{self.tools}{os.pathsep}{os.environ['PATH']}"}
+        result = subprocess.run([sys.executable, str(KIT / "scripts/coord/jira_ticket.py")], input=json.dumps(payload), env=env, capture_output=True, text=True)
         return result.returncode, result.stderr
 
     def test_create_needs_exactly_one_type_label(self):
@@ -3140,7 +3158,7 @@ class BootstrapTest(unittest.TestCase):
         tools = work / "bin"
         tools.mkdir()
         gh = tools / "gh"
-        gh.write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$GH_LOG"\ncase "$*" in *default_branch*) echo main ;; esac\n'
+        gh.write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$GH_LOG"\ncase "$*" in *default_branch*) echo main ;; "variable list"*) printf \'JIRA_SITE_URL\\nJIRA_PROJECT_KEY\\n\' ;; esac\n'
                       'if [ -n "$GH_FAIL" ]; then case "$*" in *"$GH_FAIL"*) exit 1 ;; esac; fi\nexit 0\n', encoding="utf-8")
         gh.chmod(0o755)
         log = work / "gh.log"

@@ -14,11 +14,22 @@ for arg in "$@"; do
   esac
 done
 # 템플릿의 placeholder가 남아 있으면 멈춥니다. 팀 저장소에서 실제 값으로 바꿔 커밋한 뒤 다시 돌립니다.
-if left="$(git grep -nE 'YOUR_GITHUB_LOGIN|JIRA_SITE_URL|JIRA_PROJECT_KEY' -- .coord/config.ini .github/CODEOWNERS AGENTS.md)"; then
+if left="$(git grep -nE 'YOUR_GITHUB_LOGIN' -- .coord/config.ini .github/CODEOWNERS)"; then
   echo "아직 채우지 않은 placeholder가 있습니다. README의 \"템플릿으로 시작할 때\"를 보고 바꿔 커밋해 주세요:" >&2
   echo "$left" >&2
   exit 1
 fi
+# Jira 사이트와 프로젝트는 저장소 변수에만 둡니다. 비어 있으면 Jira 훅과 pr-gate가 티켓을 확인할 수 없으므로 멈춥니다.
+if ! variables="$(gh variable list --json name,value --jq '.[] | select(.value != "") | .name')"; then
+  echo "저장소 변수를 읽지 못했습니다. gh auth status로 로그인과 권한을 확인해 주세요." >&2
+  exit 1
+fi
+for name in JIRA_SITE_URL JIRA_PROJECT_KEY; do
+  if ! grep -qx "$name" <<<"$variables"; then
+    echo "저장소 변수 ${name}이 비어 있습니다. .env.variables.example을 보고 gh variable set으로 등록해 주세요." >&2
+    exit 1
+  fi
+done
 run() {
   if [ "$apply" = 1 ]; then "$@"; else printf '%q ' "$@"; printf '\n'; fi
 }

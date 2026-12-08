@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Jira Epic과 Task의 description이 팀 템플릿의 칸을 모두 채웠는지, 변경 종류 라벨 `type:<값>`이 정확히 하나인지 보는 PreToolUse 훅입니다.
 Atlassian MCP의 createJiraIssue, editJiraIssue, executeWrite 호출을 받아, 칸이 빠지거나 비어 있거나 라벨이 맞지 않으면 exit 2로 막습니다.
+이슈를 만들 때는 사이트와 프로젝트가 저장소 변수 JIRA_SITE_URL, JIRA_PROJECT_KEY와 같은지도 봅니다. 변수를 읽지 못해도 막습니다.
 템플릿과 칸별 작성법은 `.claude/skills/jira-ticket/SKILL.md`에 있습니다."""
 import html
 import json
 import re
+import subprocess
 import sys
+import urllib.parse
+import urllib.request
 from enum import IntEnum, StrEnum
 
 sys.dont_write_bytecode = True  # coordlib을 불러와도 __pycache__를 남기지 않습니다
 
-from coordlib import TYPE_LABEL, ChangeType, type_label, type_labels  # noqa: E402
+from coordlib import ROOT, TYPE_LABEL, ChangeType, type_label, type_labels  # noqa: E402
 
 
 class Operation(StrEnum):
@@ -78,10 +82,30 @@ TAG = re.compile(r"<[^>]*>")
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 MEDIA = re.compile(r"<(?:img|video|audio|object|embed|iframe)\b|<a\b[^>]*\bhref\s*=", re.I)
 WRITE_ISSUE = re.compile(r"(create|edit|update).*issue", re.I)
+CREATE_ISSUE = re.compile(r"create\w*issues?$", re.I)
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+SITE_SUFFIX = ".atlassian.net"
+TENANT_INFO = "https://{host}/_edge/tenant_info"
+
+
+class Variable(StrEnum):
+    """Jira 설정을 두는 GitHub 저장소 변수입니다."""
+    SITE = "JIRA_SITE_URL"
+    PROJECT = "JIRA_PROJECT_KEY"
+
+
+class Target(StrEnum):
+    """createJiraIssue에서 사이트와 프로젝트를 가리키는 인자입니다."""
+    CLOUD_ID = "cloudId"
+    PROJECT_KEY = "projectKey"
 
 
 class Malformed(Exception):
     """호출 인자의 모양이 달라 검사할 수 없습니다."""
+
+
+class Blocked(Exception):
+    """검사에 필요한 값을 얻지 못했습니다. 메시지를 그대로 보여 줍니다."""
 
 
 def mapping(holder, key, where):
@@ -103,7 +127,9 @@ def call(payload):
         name = args.get(Key.NAME)
         if not isinstance(name, str) or not name:
             raise Malformed(f"{Operation.EXECUTE_WRITE}에 작업 이름({Key.NAME})이 없습니다. discover가 돌려준 작업 이름을 넣으세요.")
-        return name, mapping(args, Key.INPUTS, Operation.EXECUTE_WRITE)
+        inputs = mapping(args, Key.INPUTS, Operation.EXECUTE_WRITE)
+        # executeWrite는 cloudId를 inputs 밖에 받습니다. 사이트 검사가 같은 자리에서 읽도록 옮겨 둡니다.
+        return name, {Target.CLOUD_ID: args.get(Target.CLOUD_ID), **inputs}
     return operation, args
 
 
@@ -167,6 +193,54 @@ def label_problem(groups):
     return None
 
 
+def repository_variables():
+    """저장소 변수에서 Jira 사이트와 프로젝트 키를 읽습니다. 읽지 못하거나 비어 있으면 Blocked를 냅니다."""
+    try:
+        found = subprocess.run(["gh", "variable", "list", "--json", "name,value"], cwd=ROOT, capture_output=True, text=True, timeout=8)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Blocked(f"{PREFIX} 저장소 변수를 읽지 못해 막았습니다({type(error).__name__}: {error}). gh가 설치돼 있고 `gh auth login`으로 로그인했는지 확인하세요.")
+    if found.returncode != 0:
+        reason = found.stderr.strip() or f"gh 종료 코드 {found.returncode}"
+        raise Blocked(f"{PREFIX} 저장소 변수를 읽지 못해 막았습니다({reason}). `gh auth status`로 로그인을 확인하고, 이 저장소에 쓰기 권한이 없으면 담당자에게 요청하세요.")
+    variables = {item.get("name"): str(item.get("value", "")).strip() for item in json.loads(found.stdout or "[]")}
+    empty = [name for name in Variable if not variables.get(name)]
+    if empty:
+        raise Blocked(f"{PREFIX} 저장소 변수 {', '.join(empty)}가 비어 있어 막았습니다. 팀리더가 `gh variable set`으로 등록해야 합니다(.env.variables.example).")
+    return variables[Variable.SITE], variables[Variable.PROJECT]
+
+
+def host_of(site):
+    """사이트 주소, 호스트 이름, 사이트 이름(acme)을 호스트 이름으로 바꿉니다."""
+    text = site.strip().lower()
+    host = urllib.parse.urlsplit(text if "://" in text else f"https://{text}").hostname or ""
+    return host if "." in host else f"{host}{SITE_SUFFIX}"
+
+
+def cloud_id_of(host):
+    """사이트의 cloudId를 Atlassian의 공개 주소에서 읽습니다. 인증이 필요 없습니다."""
+    try:
+        with urllib.request.urlopen(TENANT_INFO.format(host=host), timeout=5) as response:
+            return str(json.load(response).get(Target.CLOUD_ID, "")).lower()
+    except (OSError, ValueError) as error:
+        raise Blocked(f"{PREFIX} {host}의 cloudId를 확인하지 못해 막았습니다({error}). {Target.CLOUD_ID}에 UUID 대신 사이트 호스트 이름({host})을 넣어 다시 보내세요.")
+
+
+def target_problem(args):
+    """이슈를 만들 사이트와 프로젝트가 저장소 변수와 같은지 봅니다. 통과하면 None입니다."""
+    site, project = repository_variables()
+    host = host_of(site)
+    cloud = str(args.get(Target.CLOUD_ID) or "").strip()
+    key = str(args.get(Target.PROJECT_KEY) or "").strip()
+    if not cloud:
+        return f"{PREFIX} {Target.CLOUD_ID}가 없어 사이트를 확인하지 못해 막았습니다. {host}를 넣으세요."
+    same_site = cloud.lower() == cloud_id_of(host) if UUID.match(cloud) else host_of(cloud) == host
+    if not same_site:
+        return f"{PREFIX} 저장소 변수 {Variable.SITE}({host})가 아닌 사이트({cloud})에 이슈를 만들려 해 막았습니다. 티켓은 {host}에만 만듭니다."
+    if key.upper() != project.upper():
+        return f"{PREFIX} 저장소 변수 {Variable.PROJECT}({project})가 아닌 프로젝트({key or '없음'})에 이슈를 만들려 해 막았습니다. {Target.PROJECT_KEY}에 {project}를 넣으세요."
+    return None
+
+
 def review(operation, args):
     """막을 이유를 돌려줍니다. 통과하면 None입니다. description이 여러 곳에 있으면 모두 검사합니다.
     라벨은 만들 때는 항상, 고칠 때는 labels를 보낼 때만 검사합니다."""
@@ -180,6 +254,8 @@ def review(operation, args):
         kinds = values(holders, Key.ISSUE_TYPE_FIELD)
         texts = values(holders, Key.DESCRIPTION)
         tags = values(holders, Key.LABELS)
+    elif CREATE_ISSUE.search(operation):
+        return f"{PREFIX} {Operation.EXECUTE_WRITE}의 {operation} 작업은 사이트와 프로젝트를 검사할 수 없어 막았습니다. 이슈는 {Operation.CREATE}로 만드세요."
     elif WRITE_ISSUE.search(operation) and carries_description(args):
         return f"{PREFIX} {Operation.EXECUTE_WRITE}의 {operation} 작업은 {Key.DESCRIPTION}을 쓰지만 템플릿을 검사할 수 없어 막았습니다. 이슈는 {Operation.CREATE}나 {Operation.EDIT}로 만들고 고치세요."
     else:
@@ -189,6 +265,8 @@ def review(operation, args):
         kind = kind.get(Key.NAME)
     is_html = args.get(Key.CONTENT_FORMAT) == ContentFormat.HTML
     problems = [next((p for p in (check("" if text is None else text, kind, is_html) for text in texts) if p), None), label_problem(tags)]
+    if operation == Operation.CREATE:
+        problems.insert(0, target_problem(args))
     return "\n\n".join(p for p in problems if p) or None
 
 
@@ -223,6 +301,8 @@ def check(text, kind, is_html):
 def main():
     try:
         problem = review(*call(json.load(sys.stdin)))
+    except Blocked as error:
+        problem = str(error)
     except Malformed as error:
         problem = f"{PREFIX} 호출 인자의 모양이 달라 템플릿을 검사하지 못해 막았습니다. {error}"
     except ValueError as error:
