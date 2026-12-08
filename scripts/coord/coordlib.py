@@ -141,6 +141,19 @@ def jira_key(pr):
     return found.group(0) if found else None
 
 
+def jira_title_problem(pr):
+    """PR 제목이 `<키>: <제목>` 형식이 아니면 고칠 방법을 돌려줍니다. 프로젝트 키가 비어 있으면 보지 않습니다."""
+    project = os.environ.get("JIRA_PROJECT_KEY", "").strip()
+    if not project:
+        return None
+    title = (pr.get("title") or "").strip()
+    key = jira_key(pr) or f"{project}-41"
+    if re.match(rf"{re.escape(key)}: \S", title):
+        return None
+    rest = re.sub(rf"\(?{re.escape(key)}\)?:?", "", title).strip(" :") or "Title"
+    return f"PR 제목은 `{project}-41: 제목` 형식으로 씁니다. 예: `{key}: {rest}`"
+
+
 def signatures(patch):
     lines = [x[:120] for x in (patch or "").splitlines() if SIGNATURE.match(x)]
     return lines[:10]
