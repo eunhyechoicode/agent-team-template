@@ -147,11 +147,18 @@ def jira_title_problem(pr):
     if not project:
         return None
     title = (pr.get("title") or "").strip()
-    key = jira_key(pr) or f"{project}-41"
+    form = f"PR 제목은 `{project}-41: 제목` 형식으로 씁니다."
+    key = jira_key(pr)
+    if not key:
+        return f"{form} 41 자리에 이 PR의 실제 Jira 티켓 번호를 넣습니다."
     if re.match(rf"{re.escape(key)}: \S", title):
         return None
-    rest = re.sub(rf"\(?{re.escape(key)}\)?:?", "", title).strip(" :") or "Title"
-    return f"PR 제목은 `{project}-41: 제목` 형식으로 씁니다. 예: `{key}: {rest}`"
+    pattern = rf"(?<![A-Za-z0-9]){re.escape(project)}-[1-9]\d*(?!\d)"
+    others = sorted({x for x in re.findall(pattern, title) if x != key})
+    if others:
+        return f"{form} 브랜치의 티켓 키 `{key}`와 제목의 티켓 키 `{', '.join(others)}`가 다릅니다. 한 티켓으로 맞춥니다."
+    rest = re.sub(rf"[\[(]?(?<![A-Za-z0-9]){re.escape(key)}(?!\d)[\])]?:?", "", title).strip(" :") or "Title"
+    return f"{form} 예: `{key}: {rest}`"
 
 
 def signatures(patch):

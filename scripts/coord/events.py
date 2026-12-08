@@ -239,12 +239,13 @@ def pr_gate(gh, cfg, event):
     if not number and not jira_key(pr) and "no-ticket" not in labels(pr):
         print("PR 본문의 `Closes #번호`, 브랜치 이름의 번호, 또는 브랜치 이름이나 PR 제목의 Jira 티켓 키로 티켓을 연결하세요. 티켓이 필요 없으면 `no-ticket` 라벨을 붙입니다.")
         return 1
-    title_problem = None if "no-ticket" in labels(pr) else jira_title_problem(pr)
-    if title_problem:
-        print(title_problem)
-        return 1
+    # 티켓 연결처럼 [guard] block과 상관없이 막습니다. draft는 Ready로 바꿀 때 다시 봅니다.
+    title_problem = None if "no-ticket" in labels(pr) or pr.get("draft") else jira_title_problem(pr)
     ticket = coordinator_ticket(ticket_board(gh, cfg), number) if number else None
     problems = guard_problems(gh, cfg, pr, ticket)
+    if title_problem:
+        print("\n".join([title_problem, *(f"- {p}" for p in problems)]))
+        return 1
     if not problems:
         return 0
     block = cfg.getboolean("guard", "block", fallback=False)

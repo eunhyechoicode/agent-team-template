@@ -815,14 +815,18 @@ class GuardTest(unittest.TestCase):
         pr["title"] = "PRJ-12: 변경"
         self.assertEqual(self.gate(pr, jira), (0, ""))
         self.assertEqual(self.gate(pr, {"JIRA_PROJECT_KEY": ""})[0], 1, "프로젝트 키가 비면 보지 않습니다")
-        pr["title"], pr["head"]["ref"] = "PRJ-12: 변경", "PRJ-12-gate"
+        pr["title"], pr["head"]["ref"] = "변경", "PRJ-12-gate"
+        code, out = self.gate(pr, jira)
+        self.assertEqual(code, 1, "브랜치에만 키가 있으면 연결은 되고 제목 형식에서 막습니다")
+        self.assertIn("`PRJ-12: 변경`", out)
+        pr["title"] = "PRJ-12: 변경"
         self.assertEqual(self.gate(pr, jira)[0], 0)
 
     def test_jira_title_format_gate(self):
         jira = {"JIRA_PROJECT_KEY": "PRJ"}
         pr = self.pull(["src/a2.py"])
         pr["head"]["ref"] = "PRJ-17-gate"
-        for title, fixed in (("PRJ-17 Title", "PRJ-17: Title"), ("feat: title (PRJ-17)", "PRJ-17: feat: title"), ("Title", "PRJ-17: Title")):
+        for title, fixed in (("PRJ-17 Title", "PRJ-17: Title"), ("feat: title (PRJ-17)", "PRJ-17: feat: title"), ("[PRJ-17] Title", "PRJ-17: Title"), ("Title", "PRJ-17: Title")):
             pr["title"] = title
             code, out = self.gate(pr, jira)
             self.assertEqual(code, 1, title)
@@ -830,11 +834,30 @@ class GuardTest(unittest.TestCase):
             self.assertIn(f"`{fixed}`", out)
         pr["title"] = "PRJ-17: Title"
         self.assertEqual(self.gate(pr, jira), (0, ""))
-        pr["title"], pr["body"] = "#7 변경", "Closes #7"
-        self.assertEqual(self.gate(pr, jira)[0], 1, "GitHub 이슈 PR도 제목 형식을 봅니다")
+        for title in ("PRJ-18: Fix", "PRJ-171 fix"):
+            pr["title"] = title
+            code, out = self.gate(pr, jira)
+            self.assertEqual(code, 1, title)
+            self.assertIn("다릅니다", out, "키 두 개를 섞은 제목을 제안하지 않습니다")
+            self.assertNotIn("예:", out)
+        pr["title"], pr["draft"] = "Title", True
+        self.assertEqual(self.gate(pr, jira)[0], 0, "draft는 Ready로 바꿀 때 봅니다")
+        pr["draft"] = False
+        pr["title"], pr["body"], pr["head"]["ref"] = "#7 변경", "Closes #7", "7-change"
+        code, out = self.gate(pr, jira)
+        self.assertEqual(code, 1, "GitHub 이슈 PR도 제목 형식을 봅니다")
+        self.assertNotIn("예:", out, "키를 모르면 지어낸 키로 제목을 제안하지 않습니다")
         self.assertEqual(self.gate(pr, {"JIRA_PROJECT_KEY": ""})[0], 0, "프로젝트 키가 비면 제목을 보지 않습니다")
         pr["labels"] = [{"name": "no-ticket"}]
         self.assertEqual(self.gate(pr, jira)[0], 0, "no-ticket PR은 제목을 보지 않습니다")
+
+    def test_title_problem_keeps_other_warnings(self):
+        pr = self.pull(["src/types/price.py"])
+        pr["head"]["ref"], pr["title"] = "PRJ-5-x", "Title"
+        code, out = self.gate(pr, {"JIRA_PROJECT_KEY": "PRJ"})
+        self.assertEqual(code, 1)
+        self.assertIn("`PRJ-5: Title`", out)
+        self.assertIn("계약·핵심 파일", out)
 
     def test_no_ticket_cannot_touch_hot_module(self):
         code, out = self.gate(self.pull(["src/core/x.py"], labels=["no-ticket"]))
