@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`.claude/settings.json`의 `enabledPlugins` 중 설치되지 않은 플러그인을 설치하는 SessionStart 훅입니다.
+"""`.claude/settings.json`의 `enabledPlugins` 중 설치되지 않았거나 마켓의 고정 커밋과 다르게 설치된 플러그인을 설치하는 SessionStart 훅입니다.
 저장소의 `enabledPlugins`만으로는 설치되지 않아 이 훅이 대신 `claude plugin install`을 부릅니다.
 공식 마켓(`claude-plugins-official`)은 CLI가 커밋 SHA 고정을 거부하므로 고정 없이 등록합니다.
 pyright-lsp가 켜져 있으면 `.tool-versions`의 pyright가 PATH에 있는지 보고, 없거나 버전이 다르면 설치 명령을 안내합니다.
@@ -42,24 +42,22 @@ def common_dir(path):
 
 
 def installed():
-    """이 저장소에서 로드되는 플러그인 이름입니다. user 범위이거나, projectPath가 이 저장소(다른 worktree 포함)인 설치만 셉니다.
-    git 저장소가 아니면 projectPath가 ROOT와 같은 설치만 셉니다."""
+    """이 저장소(다른 worktree 포함)에 project 범위로 설치된 플러그인 이름과, 마켓의 고정 커밋으로 설치됐는지입니다.
+    git 저장소가 아니면 projectPath가 ROOT와 같은 설치만 셉니다. 마켓을 커밋으로 고정하지 않았으면 항상 True입니다."""
     plugins = read_json(HOME / "plugins/installed_plugins.json").get("plugins")
     if not isinstance(plugins, dict):
-        return set()
-    here, root, seen, names = common_dir(ROOT), ROOT.resolve(), {}, set()
+        return {}
+    markets = read_json(ROOT / ".claude/settings.json").get("extraKnownMarketplaces")
+    here, root, seen, names = common_dir(ROOT), ROOT.resolve(), {}, {}
     for name, entries in plugins.items():
+        pin = source(markets.get(name.partition("@")[2])) if isinstance(markets, dict) else None
         for entry in entries if isinstance(entries, list) else []:
-            if not isinstance(entry, dict):
-                continue
-            path = entry.get("projectPath")
-            if entry.get("scope") == "user":
-                names.add(name)
-            elif isinstance(path, str) and Path(path).is_dir():
+            path = entry.get("projectPath") if isinstance(entry, dict) and entry.get("scope") == "project" else None
+            if isinstance(path, str) and Path(path).is_dir():
                 if path not in seen:
                     seen[path] = common_dir(path)
                 if (seen[path] == here) if here else Path(path).resolve() == root:
-                    names.add(name)
+                    names[name] = names.get(name) or not pin or entry.get("gitCommitSha") == pin.partition("#")[2]
     return names
 
 
@@ -101,17 +99,19 @@ def claude(*args):
         raise RuntimeError(lines[-1] if lines else f"exit {done.returncode}")
 
 
-def commands(name, market):
-    """설치에 부를 `claude plugin` 인자 목록입니다. 마켓을 project 범위로 먼저 등록합니다. 이미 있으면 CLI가 그대로 둡니다."""
+def commands(name, market, stale):
+    """설치에 부를 `claude plugin` 인자 목록입니다. 마켓을 project 범위로 먼저 등록합니다. 이미 있으면 CLI가 그대로 둡니다.
+    다른 커밋으로 설치돼 있으면(stale) 먼저 지웁니다. 마켓의 ref가 바뀌어도 install과 update는 같은 버전 문자열이면 다시 받지 않습니다."""
     repo = "anthropics/claude-plugins-official" if name.partition("@")[2] == OFFICIAL else source(market)
-    return [["marketplace", "add", repo, "--scope", "project"], ["install", name, "--scope", "project"]]
+    remove = [["uninstall", name, "--scope", "project"]] if stale else []
+    return [["marketplace", "add", repo, "--scope", "project"], *remove, ["install", name, "--scope", "project"]]
 
 
-def install(name, market):
+def install(name, market, stale):
     settings = ROOT / ".claude/settings.json"
     before = settings.read_bytes()
     try:
-        for args in commands(name, market):
+        for args in commands(name, market, stale):
             claude(*args)
     finally:  # project 범위 등록과 설치는 settings.json을 다시 써서 작업 트리를 더럽힙니다. 내용은 같으니 원래 파일로 돌립니다
         if settings.read_bytes() != before:
@@ -183,7 +183,7 @@ def main():
 
 
 def install_missing():
-    if not [name for name in enabled() if name not in installed()]:
+    if all(installed().get(name) for name in enabled()):
         return
     lock = locked()
     if lock is None:
@@ -196,7 +196,7 @@ def install_missing():
 def run():
     markets = read_json(ROOT / ".claude/settings.json").get("extraKnownMarketplaces", {})
     have = installed()
-    missing = [name for name in enabled() if name not in have]
+    missing = [name for name in enabled() if not have.get(name)]
     for name in missing:
         if not valid(r"[A-Za-z0-9._-]+@[A-Za-z0-9._-]+", name):
             NOTES.append(f"[플러그인] {name!r}: 이름이 <이름>@<마켓> 형식이 아니라 건너뜁니다")
@@ -205,11 +205,12 @@ def run():
         if name.partition("@")[2] != OFFICIAL and not source(market):
             NOTES.append(f"[플러그인] {name}: extraKnownMarketplaces에 커밋 SHA로 고정한 GitHub 출처가 없어 건너뜁니다")
             continue
+        stale = name in have
         try:
-            install(name, market)
+            install(name, market, stale)
             NOTES.append(f"[플러그인] {name} 설치를 마쳤습니다. `/reload-plugins`를 실행하거나 새 세션을 열면 쓸 수 있습니다")
         except (OSError, RuntimeError, subprocess.SubprocessError) as e:
-            NOTES.append(f"[플러그인] {name} 설치 실패: {e}. 직접 설치: " + " && ".join("claude plugin " + " ".join(args) for args in commands(name, market)))
+            NOTES.append(f"[플러그인] {name} 설치 실패: {e}. 직접 설치: " + " && ".join("claude plugin " + " ".join(args) for args in commands(name, market, stale)))
 
 
 if __name__ == "__main__":
