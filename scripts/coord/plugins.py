@@ -42,9 +42,8 @@ def common_dir(path):
 
 
 def installed():
-    """이 저장소에서 로드되는 플러그인 이름과, 마켓의 고정 커밋으로 설치됐는지입니다. user 범위이거나, projectPath가 이 저장소(다른 worktree 포함)인 설치만 셉니다.
-    git 저장소가 아니면 projectPath가 ROOT와 같은 설치만 셉니다. 마켓을 커밋으로 고정하지 않았으면 항상 True입니다.
-    user 범위 설치는 고정 커밋일 때만 셉니다. 다르면 project 범위로 새로 설치합니다."""
+    """이 저장소(다른 worktree 포함)에 project 범위로 설치된 플러그인 이름과, 마켓의 고정 커밋으로 설치됐는지입니다.
+    git 저장소가 아니면 projectPath가 ROOT와 같은 설치만 셉니다. 마켓을 커밋으로 고정하지 않았으면 항상 True입니다."""
     plugins = read_json(HOME / "plugins/installed_plugins.json").get("plugins")
     if not isinstance(plugins, dict):
         return {}
@@ -53,18 +52,12 @@ def installed():
     for name, entries in plugins.items():
         pin = source(markets.get(name.partition("@")[2])) if isinstance(markets, dict) else None
         for entry in entries if isinstance(entries, list) else []:
-            if not isinstance(entry, dict):
-                continue
-            current = not pin or entry.get("gitCommitSha") == pin.partition("#")[2]
-            path = entry.get("projectPath")
-            if entry.get("scope") == "user":
-                if current:
-                    names[name] = True
-            elif isinstance(path, str) and Path(path).is_dir():
+            path = entry.get("projectPath") if isinstance(entry, dict) and entry.get("scope") == "project" else None
+            if isinstance(path, str) and Path(path).is_dir():
                 if path not in seen:
                     seen[path] = common_dir(path)
                 if (seen[path] == here) if here else Path(path).resolve() == root:
-                    names[name] = names.get(name) or current
+                    names[name] = names.get(name) or not pin or entry.get("gitCommitSha") == pin.partition("#")[2]
     return names
 
 
