@@ -1,3 +1,4 @@
 python 3.15.2
 pyright 1.1.414
 uv 0.13.13
+nodejs 26.15.0
